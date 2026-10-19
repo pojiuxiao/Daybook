@@ -1,4 +1,4 @@
-"""对比上一版部署包，生成"本次更新包"。
+r"""对比上一版部署包，生成"本次更新包"。
 
 ## 要解决什么
 
@@ -61,6 +61,15 @@ EXCLUDE_NAMES = {".env"}
 EXCLUDE_SUFFIX = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".db", ".sqlite"}
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "wheels", ".pytest_cache", "node_modules"}
 
+# 打包工具自己：不进更新包，也不参与比对。
+# 理由：它们只在开发机上用（服务器上没有旧部署包，也就用不上），
+# 塞进更新包等于让同事为了升级而收一个他永远不会运行的文件。
+TOOL_FILES = {
+    "deploy/make_update_pkg.py",
+    "deploy/verify_update.py",
+    "dist/_verify_report.txt",
+}
+
 # 旧包里的顶层外壳名（任务管理系统/）
 OLD_PREFIX = "任务管理系统"
 
@@ -78,6 +87,8 @@ def skip_reason(rel: str) -> str:
     parts = rel.split("/")
     if parts[0] in EXCLUDE_TOP:
         return f"保护区（{parts[0]}）"
+    if rel in TOOL_FILES:
+        return "打包工具自身，不入包"
     name = parts[-1]
     if name in EXCLUDE_NAMES or name.startswith(".env"):
         return "含密钥"
@@ -286,7 +297,7 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
     A("|---|---|")
     if d["changed"] or d["added"]:
         A("| 覆盖程序文件 | **先停服务**（`sc stop TaskHub`），覆盖完再启动 |")
-        A("| 只改模板/前端 | 也建议停 —— 跑着的进程缓存着旧模板，停机能避免"看着好、刷新就乱" |")
+        A("| 只改模板/前端 | 也建议停 —— 跑着的进程缓存着旧模板，停机能避免「看着好、刷新就乱」 |")
         A("| 动到数据库结构 | 本次**没有**自动迁移，如需手工迁移见部署手册 |")
     else:
         A("| 无文件变动 | 不用停 |")
@@ -299,20 +310,19 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
         A("|---|---|---|")
         NOTES = {
             "app/routers/admin.py": "新增数据还原 3 条路由、版本信息传参",
-            "app/services/restore_service.py": "全新：数据还原服务",
-            "app/services/version_service.py": "全新：版本号读取与一致性自检",
             "app/services/upgrade_service.py": "白名单补 `_VERSION.txt` 等 3 项",
             "app/__init__.py": "版本号 0.7.0 → 0.8.0",
             "templates/admin/system.html": "新增数据还原卡片、版本信息卡片",
-            "templates/admin/restore.html": "全新：还原确认页",
-            "_VERSION.txt": "全新：版本号文件",
-            ".gitattributes": "全新：换行规则（bat 强制 CRLF）",
-            "deploy/make_release.py": "全新：打升级包脚本",
-            "deploy/make_release.bat": "全新：打包入口（GBK/CRLF）",
+            "templates/defs.html": "每日周期相关（功能开发会话改动）",
+            "app/models.py": "每日周期相关（功能开发会话改动）",
+            "app/services/task_service.py": "每日周期相关（功能开发会话改动）",
+            "tests/review/test_period_day.py": "每日周期自测（11 项）",
+            "tests/review/test_upgrade_e2e.py": "代码升级自测（61 项）",
             "deploy/DEPLOY_GUIDE.md": "还原章节、升级改用 make_release",
             "README.md": "备份/还原/升级/版本控制四节",
             "collab/CHANGELOG.md": "变更台账",
             "COLLAB.md": "契约区补 3 条路由",
+            ".gitignore": "排除 `.workbuddy/`",
         }
         for rel in d["changed"]:
             ld = d["line_delta"].get(rel)
@@ -331,16 +341,20 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
         A("| 文件 | 用途 |")
         A("|---|---|")
         NOTES = {
-            "app/services/restore_service.py": "数据还原的��心逻辑",
+            "app/services/restore_service.py": "数据还原的核心逻辑",
             "app/services/version_service.py": "版本号单一来源与一致性自检",
+            "app/services/upgrade_service.py": "白名单补 `_VERSION.txt` 等 3 项",
             "templates/admin/restore.html": "还原确认页（摊开数据量对比表）",
+            "templates/admin/upgrade.html": "代码升级确认页",
             "deploy/make_release.py": "打标准升级包",
             "deploy/make_release.bat": "打包入口",
-            "tests/review/test_restore_e2e.py": "还原 + 版本控制自测（92 项）",
-            "_VERSION.txt": "版本号与更新说明（权威来源）",
-            ".gitattributes": "换行规则：bat 强制 CRLF",
             "deploy/速查单_运维.md": "运维速查卡（贴服务器旁）",
             "deploy/速查单_发版.md": "发版速查（留开发机）",
+            "tests/review/test_restore_e2e.py": "还原 + 版本控制自测（92 项）",
+            "tests/review/test_upgrade_e2e.py": "代码升级自测（61 项）",
+            "tests/review/test_period_day.py": "每日周期自测（11 项）",
+            "_VERSION.txt": "版本号与更新说明（权威来源）",
+            ".gitattributes": "换行规则：bat 强制 CRLF",
         }
         for rel in d["added"]:
             A(f"| `{rel}` | {NOTES.get(rel, '')} |")
@@ -358,16 +372,36 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
             A(f"- `{rel}`")
         A("")
 
-    A("## 安装步骤")
+    A("## 两种安装方式，选一种")
+    A("")
+    A("### 方式一：后台点几下（推荐）")
+    A("")
+    A("**不用停服务，也不会覆盖出错** —— 升级工具有退路：")
+    A("")
+    A("```")
+    A("1. 后台 → 系统运维 → 代码升级 → 上传本 zip → 上传并检查")
+    A("2. 确认页会摊开清单（应显示：新增 %d、覆盖 %d、删除 0）" % (len(d["added"]), len(d["changed"])))
+    A("3. 输入「升级」执行")
+    A("4. 重启服务")
+    A("```")
+    A("")
+    A("> 升级工具会自动把**升级前的代码**打包到 `data\\backups\\code\\`（可一键回滚）。")
+    A("> `data\\` 一个字节都不动。")
+    A("")
+    A("### 方式二：手工覆盖（后台打不开时用）")
     A("")
     A("```")
     A("1. 停服务          sc stop TaskHub")
     A("2. 备份数据目录    （重要，覆盖出错时的退路）")
     A("                   robocopy <项目>\\data <备份盘>\\data_bak /E /XD <项目>\\data\\backups")
-    A("3. 解压更新包，把里面 任务管理系统\\ 下的内容覆盖到项目目录")
+    A("3. 解压本 zip，把里面 任务管理系统\\ 下的内容覆盖到项目目录")
+    A("   （注意：zip 里有一层 任务管理系统\\ 壳，别多套一层）")
     A("4. 启服务          sc start TaskHub")
     A("5. 验证版本        后台 → 系统运维 → 右侧「版本信息」卡片")
     A("```")
+    A("")
+    A("> ⚠️ **别删没变的文件。** 本 zip 只含 %d 个改动/新增的文件，"
+      "其余 %d 个原样保留 —— 删了它们系统会起不来。" % (len(d["changed"]) + len(d["added"]), len(d["same"])))
     A("")
     if zip_path:
         A(f"更新包：`{zip_path.name}`（{human(zip_path.stat().st_size)}，"
@@ -386,7 +420,7 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
 
     A("---")
     A("")
-    A(f"未变的 {len(d['same'])} 个文件没有打进更新包（省空间，也是"没变"的证据）。")
+    A(f"未变的 {len(d['same'])} 个文件没有打进更新包（省空间，也是「没变」的证据）。")
     if d["removed"]:
         A(f"旧包有、现在无的 {len(d['removed'])} 个文件已列在上面，等你决定。")
 
