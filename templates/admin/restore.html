@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}数据还原确认 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>数据还原确认</h1>
+    <div class="sub">备份包已经检查过了。<b>这一步还没有动任何数据</b> —— 请把下面的对比看清楚再决定</div>
+  </div>
+  <a class="btn" href="/admin/system">取消，返回</a>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger" style="white-space:pre-wrap;">{{ err }}</div>{% endif %}
+
+{% if done %}
+<div class="card" style="border-color:var(--success-line);background:var(--success-bg);">
+  <div class="card-head"><h2 style="color:var(--success);">还原完成</h2></div>
+  <div style="font-size:13px;line-height:1.9;">{{ done }}</div>
+</div>
+{% endif %}
+
+<div class="two-col">
+  <div class="col-main">
+
+    {# ---- 这份备份是什么 ---- #}
+    <div class="card">
+      <div class="card-head">
+        <h2>这份备份里有什么</h2>
+        <span class="hint">{{ info.zip_name }}　{{ info.zip_size_human }}</span>
+      </div>
+
+      <div style="font-size:13px;line-height:2;margin-bottom:12px;">
+        <div>备份时间　<b>{{ info.backup_time }}</b></div>
+        {% if info.source %}<div class="hint" style="color:var(--text-3);font-size:11.5px;">来源：{{ info.source }}</div>{% endif %}
+        {% if info.note and info.note != '（无）' %}
+        <div>备份备注　<span class="hint" style="color:var(--text-3);">{{ info.note }}</span></div>
+        {% endif %}
+      </div>
+
+      {# 数据量对比：让人一眼看出"会退回到哪" #}
+      <table class="grid" style="font-size:12.5px;">
+        <thead>
+          <tr>
+            <th>数据</th>
+            <th style="width:110px;">备份里</th>
+            <th style="width:110px;">现在</th>
+            <th style="width:120px;">还原后</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set c = info.counts %}
+          {% set cur = info.current %}
+          <tr>
+            <td>事件</td>
+            <td><b>{{ c.docs if c.docs is not none else '—' }}</b></td>
+            <td class="hint" style="color:var(--text-3);">{{ cur.docs if cur.docs is not none else '—' }}</td>
+            <td><b>{{ c.docs if c.docs is not none else '—' }}</b></td>
+          </tr>
+          <tr>
+            <td>任务</td>
+            <td><b>{{ c.tasks if c.tasks is not none else '—' }}</b></td>
+            <td class="hint" style="color:var(--text-3);">{{ cur.tasks if cur.tasks is not none else '—' }}</td>
+            <td><b>{{ c.tasks if c.tasks is not none else '—' }}</b></td>
+          </tr>
+          <tr>
+            <td>办理阶段</td>
+            <td>{{ c.phases if c.phases is not none else '—' }}</td>
+            <td class="hint" style="color:var(--text-3);">{{ cur.phases if cur.phases is not none else '—' }}</td>
+            <td>{{ c.phases if c.phases is not none else '—' }}</td>
+          </tr>
+          <tr>
+            <td>用户</td>
+            <td>{{ c.users if c.users is not none else '—' }}</td>
+            <td class="hint" style="color:var(--text-3);">{{ cur.users if cur.users is not none else '—' }}</td>
+            <td>{{ c.users if c.users is not none else '—' }}</td>
+          </tr>
+          <tr>
+            <td>档案文件</td>
+            <td><b>{{ info.archive_files }}</b> 个</td>
+            <td class="hint" style="color:var(--text-3);">—</td>
+            <td><b>{{ info.archive_files }}</b> 个</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {% if info.warnings %}
+      <div class="card" style="background:var(--warning-bg);border-color:var(--warning-line);margin-top:12px;margin-bottom:0;">
+        <div style="font-size:12.5px;line-height:1.9;">
+          <b>请注意</b><br>
+          {% for w in info.warnings %}- {{ w }}<br>{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    {# ---- 退路 ---- #}
+    <div class="card" style="border-color:var(--success-line);">
+      <div class="card-head">
+        <h2>还原之前会先给你留退路</h2>
+        <span class="hint">自动，不需要额外操作</span>
+      </div>
+      <div style="font-size:12.5px;line-height:1.95;">
+        <div>还原动作开始前，系统会<b>自动给当前的数据再做一份完整备份</b>，
+          存到 <code>data\backups\pre_restore_时间.zip</code>，并且不会自动清理它。</div>
+        <div>这份退路是<b>无条件</b>的 —— 就算你选错了备份、还原完才发现不对，
+          拿它就能把现在这份数据原样退回来。</div>
+        <div class="hint" style="color:var(--text-3);font-size:11.5px;margin-top:6px;">
+          退路备份做不出来时，还原会被<b>中止</b> —— 不能没退路就动手。
+        </div>
+      </div>
+    </div>
+
+    {# ---- 会发生什么 ---- #}
+    <div class="card">
+      <div class="card-head"><h2>还原会做这三件事</h2></div>
+      <div style="font-size:12.5px;line-height:2;">
+        <div><b>① 存退路</b>　把当前数据打包存进 <code>data\backups\</code>（见上）。</div>
+        <div><b>② 换数据库</b>　用备份里的 <code>task.db</code> 替换 <code>data\task.db</code>。
+          当前程序版本 <b>{{ verinfo.display }}</b> 会保留不变。</div>
+        <div><b>③ 换档案</b>　把 <code>data\archive\</code> <b>整目录替换</b>为备份时的
+          {{ info.archive_files }} 个文件（{{ info.archive_bytes_human }}）。</div>
+        <div class="hint" style="color:var(--text-3);font-size:11.5px;margin-top:6px;">
+          程序文件、<code>data\backups\</code>、<code>.env</code> 一个字节都不会动。
+        </div>
+      </div>
+    </div>
+
+    {# ---- 确认 ---- #}
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head">
+        <h2 style="color:var(--danger);">确认还原</h2>
+        <span class="hint">需要管理员权限，且必须输入确认词</span>
+      </div>
+
+      {% if c.error %}
+      <div class="flash danger" style="white-space:pre-wrap;">这份备份包有问题：{{ c.error }}　建议换一份再试。</div>
+      {% else %}
+      <form method="post" action="/admin/system/restore/{{ token }}/apply" class="btn-row"
+            onsubmit="return confirm('确认用这份备份（备份时间：{{ info.backup_time }}）覆盖当前台账数据？\n\n还原后请立刻重启服务。');">
+        <input type="text" name="note" placeholder="还原备注（选填），例如：恢复到误删前的状态" style="min-width:280px;">
+        <input type="text" name="confirm" placeholder="输入「{{ confirm_word }}」确认" required style="min-width:140px;">
+        <button class="btn small danger" type="submit">执行还原</button>
+      </form>
+      {% endif %}
+
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:10px;line-height:1.8;">
+        <b>还原完请立刻手工重启服务</b> —— 当前进程还连着旧的数据库文件，
+        不重启的话页面看着正常、后台却在写一个已经被换掉的库。
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head"><h2>先问自己一句</h2></div>
+      <div style="font-size:12px;line-height:2;color:var(--text-2);">
+        <div>· 现在这份数据<b>是不是真的坏了</b>？</div>
+        <div>· 备份时间点<b>对不对</b>？</div>
+        <div>· 备份之后录入的数据（<b>可能要白录一遍</b>）认不认？</div>
+      </div>
+      <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">
+        数据只是误删、误改，通常可以手工改回来，不必动还原。
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>备份里没档案怎么办</h2></div>
+      <div style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        早于「一键备份」功能的老包可能只有库、没有档案原件。这类包能还原台账记录，
+        但原件文件找不回来。<br>
+        <b>所以现在起请养成习惯：每次重要操作前点一次「立即备份」。</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>手工还原方法</h2></div>
+      <div style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        停服务 → 解压备份 zip → <code>task.db</code> 放回 <code>data\</code> →
+        <code>archive\</code> 放回 <code>data\</code>（覆盖）→ 启动 <code>run.bat</code>。
+      </div>
+      <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">
+        手工还原前也请先自己拷一份 <code>data\</code> 目录。
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

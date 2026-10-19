@@ -35,7 +35,7 @@
       <div class="table-wrap" style="border:none;border-radius:0;margin-top:12px;">
         <table class="grid">
           <thead>
-            <tr><th>备份文件</th><th style="width:150px;">时间</th><th style="width:100px;">大小</th><th style="width:130px;">操作</th></tr>
+            <tr><th>备份文件</th><th style="width:150px;">时间</th><th style="width:100px;">大小</th><th style="width:170px;">操作</th></tr>
           </thead>
           <tbody>
             {% for b in backups %}
@@ -45,6 +45,7 @@
               <td>{{ b.size_human }}</td>
               <td class="actions nowrap">
                 <a href="/admin/backup/{{ b.name }}">下载</a>
+                <a href="/admin/restore/from-local/{{ b.name }}">还原</a>
                 <form method="post" action="/admin/backup/{{ b.name }}/delete" style="display:inline;"
                       onsubmit="return confirm('确认删除备份 {{ b.name }}？');">
                   <button class="btn small danger" type="submit">删除</button>
@@ -56,6 +57,31 @@
             {% endfor %}
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head">
+        <h2 style="color:var(--danger);">数据还原</h2>
+        <span class="hint">把台账和档案退回某个备份的时间点</span>
+      </div>
+
+      <div class="help" style="font-size:11.5px;color:var(--text-3);line-height:1.8;margin-bottom:10px;">
+        <b>⚠ 这是最重的操作</b>：会覆盖掉现在的全部台账数据与档案原件。<br>
+        还原前系统会<b>自动给当前数据再存一份备份</b>并保留（不会被自动清理），还原错了能退回来。<br>
+        还原<b>只动 data\ 里的数据</b>，程序文件与版本都不变；<b>执行完必须手工重启服务</b>。
+      </div>
+
+      <form method="post" action="/admin/system/restore/check" enctype="multipart/form-data" class="btn-row">
+        <input type="file" name="file" accept=".zip" required style="min-width:230px;">
+        <button class="btn small danger" type="submit">上传备份包并检查</button>
+        <span class="hint" style="font-size:11.5px;">或者直接用上面表格里的「还原」按钮</span>
+      </form>
+
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.8;">
+        这里要传的是<b>数据备份</b> zip（上面「一键备份」生成的那种，含 <code>task.db</code> 与 <code>archive\</code>），
+        不是代码升级包。<br>
+        磁盘当前可用 <b>{{ free_space }}</b>。还原前请先想清楚：这个数据是不是真的坏了？手工改回来往往比还原更稳妥。
       </div>
     </div>
 
@@ -77,8 +103,8 @@
       </form>
 
       <div style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.7;">
-        打包方式：把整个项目目录（含 <code>app\</code>）压成 zip 即可，多一层外壳也没关系。
-        建议在包里放一个 <code>_VERSION.txt</code> 写明版本号，方便核对。
+        打包方式：运行项目里的 <code>deploy\make_release.bat</code>（会自动写入版本号与更新说明、
+        排除 data 与虚拟环境），生成的 zip 直接传这里。多一层外壳也没关系，系统会自动剥掉。
       </div>
 
       {% if code_backups %}
@@ -202,6 +228,58 @@
   </div>
 
   <div class="col-side">
+    <div class="card">
+      <div class="card-head">
+        <h2>版本信息</h2>
+        <span class="hint">程序更新到哪一版了</span>
+      </div>
+
+      <div style="font-size:13px;line-height:2;">
+        <div>当前版本
+          <b style="float:right;font-size:15px;">{{ verinfo.display }}</b>
+        </div>
+        <div class="hint" style="color:var(--text-3);font-size:11.5px;">
+          {% if verinfo.consistent %}
+            与 <code>app/__init__.py</code> 一致
+          {% else %}
+            <span style="color:var(--warning);">⚠ 版本号不一致</span>
+          {% endif %}
+        </div>
+        {% if verinfo.consistency_note %}
+        <div class="hint" style="color:var(--warning);font-size:11px;line-height:1.7;margin-top:4px;">
+          {{ verinfo.consistency_note }}
+        </div>
+        {% endif %}
+        {% if verinfo.mtime %}
+        <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:8px;">
+          <div class="hint" style="color:var(--text-3);font-size:11.5px;">
+            _VERSION.txt 更新于 <b style="color:var(--text-2);">{{ verinfo.mtime | dt }}</b>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if verinfo.notes %}
+      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:6px;">这一版加了什么</div>
+        {% for n in verinfo.notes %}
+        <div style="margin-bottom:8px;">
+          <div style="font-size:11.5px;color:var(--text-3);font-weight:500;">{{ n.title }}</div>
+          {% for line in n.lines %}
+          <div style="font-size:11.5px;line-height:1.7;color:var(--text-2);padding-left:8px;border-left:2px solid var(--border);margin-top:2px;">
+            {{ line }}
+          </div>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="help" style="font-size:11px;color:var(--text-3);margin-top:10px;line-height:1.7;">
+        完整更新记录见项目里的 <code>collab/CHANGELOG.md</code>；版本号以 <code>_VERSION.txt</code> 为准。
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-head"><h2>存储占用</h2></div>
       <div class="table-wrap" style="border:none;border-radius:0;">

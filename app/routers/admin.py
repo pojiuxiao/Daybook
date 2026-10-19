@@ -36,7 +36,9 @@ from app.models import (
     USER_ROLE_CHOICES,
 )
 from app.services import admin_service as adm
+from app.services import restore_service as rst
 from app.services import upgrade_service as upg
+from app.services import version_service as ver
 from app.templating import templates
 
 router = APIRouter(
@@ -48,11 +50,18 @@ router = APIRouter(
 # 危险操作确认词
 CONFIRM_WIPE = "清空"
 CONFIRM_RESET = "重置"
+# 数据还原确认词。刻意与「清空」「重置」都不同 —— 手滑打错字不该触发
+CONFIRM_RESTORE = "还原"
 
 # 升级包体检结果暂存：{临时文件名: 体检结果}。
 # 只放内存，服务重启就清空 —— 这是有意的：重启后磁盘上的代码可能已经换了，
 # 拿旧结论去执行等于拿过期情报下命令。失效就让人重新上传，几秒钟的事。
 _PKG_CACHE: dict[str, dict] = {}
+
+# 数据备份包预检结果暂存：{暂存文件名: 预检结果}。
+# 同样只放内存：还原是危险操作，宁可让人重新上传一次，也不拿几小时前的
+# 旧结论去覆盖同事的真实台账。
+_RST_CACHE: dict[str, dict] = {}
 
 
 # ---------------------------------------------------------------- 小工具
@@ -597,6 +606,8 @@ def system(
             "confirm_reset": CONFIRM_RESET,
             "run": upg.running_code_info(),
             "code_backups": upg.list_code_backups(limit=5),
+            "verinfo": ver.version_info(),
+            "free_space": rst.free_space_human(),
             "ok": ok,
             "err": err,
         },
@@ -768,6 +779,162 @@ def backup_delete(name: str):
         return _back("/admin/system", ok=f"已删除备份 {name}。")
     except adm.AdminError as e:
         return _back("/admin/system", err=str(e))
+
+
+# ---------------------------------------------------------------- 数据还原
+# 从备份包把台账和档案还原回某个时间点。只换 data\ 里的数据，程序文件不动。
+
+# 系统里现成的备份包直接拿去还原（省得下载再上传）
+@router.get("/restore/from-local/{name}", dependencies=[Depends(require_perm("danger"))])
+def system_restore_from_local(
+    request: Request,
+    name: str,
+    db: Session = Depends(get_db),
+    ok: str = "",
+    err: str = "",
+):
+    r"""从 data\backups 里已有的备份包开始还原 —— 只读预检，跳到确认页。"""
+    try:
+        p = adm.backup_path(name)
+    except adm.AdminError as e:
+        return _back("/admin/system", err=str(e))
+
+    # 拷一份到暂存区再预检：让「本地备份」和「上传备份」走完全相同的一条
+    # 还原路径，避免两条路各有一处漏洞。
+    # 用 shutil.copyfile 而不是 open(...,'rb') 手工拷贝 —— 后者忘了关句柄
+    # 会一直占着原备份文件，别人就删不掉了（Windows 上文件被占用时删除会失败）。
+    try:
+        with open(str(p), "rb") as fsrc:
+            staged = rst.save_upload(fsrc, p.name)
+        info = rst.inspect_backup(staged)
+    except rst.RestoreError as e:
+        return _back("/admin/system", err=str(e))
+    except Exception as e:  # noqa: BLE001
+        return _back("/admin/system", err=f"预检失败：{e}")
+
+    info["source"] = f"本机备份 {name}"
+    _RST_CACHE[staged.name] = info
+    return _back(f"/admin/system/restore/{staged.name}")
+
+
+# 上传一份备份包做还原
+@router.post("/system/restore/check", dependencies=[Depends(require_perm("danger"))])
+def system_restore_check(file: UploadFile = File(...)):
+    """收包 → 只读预检 → 确认页。**这一步不动任何数据。**"""
+    name = (file.filename or "").lower()
+    if not name.endswith(".zip"):
+        return _back("/admin/system", err="请上传 zip 格式的**数据备份**包（在「一键备份」里生成的那种）。")
+
+    try:
+        staged = rst.save_upload(file.file, name)
+    except rst.RestoreError as e:
+        return _back("/admin/system", err=str(e))
+    finally:
+        try:
+            file.file.close()
+        except Exception:
+            pass
+
+    try:
+        info = rst.inspect_backup(staged)
+    except rst.RestoreError as e:
+        staged.unlink(missing_ok=True)
+        return _back("/admin/system", err=str(e))
+    except Exception as e:  # noqa: BLE001
+        staged.unlink(missing_ok=True)
+        return _back("/admin/system", err=f"预检失败：{e}")
+
+    info["source"] = f"上传的文件 {file.filename}"
+    _RST_CACHE[staged.name] = info
+    return _back(f"/admin/system/restore/{staged.name}")
+
+
+@router.get("/system/restore/{token}", dependencies=[Depends(require_perm("danger"))])
+def system_restore_confirm(
+    request: Request,
+    token: str,
+    db: Session = Depends(get_db),
+    ok: str = "",
+    err: str = "",
+    done: str = "",
+):
+    """确认页：把"将要发生什么"摊开，包括备份里有多少数据 vs 现在有多少。"""
+    try:
+        pkg = rst.uploaded_path(token)
+    except rst.RestoreError as e:
+        return _back("/admin/system", err=str(e))
+
+    info = _RST_CACHE.get(token)
+    if info is None:
+        # 服务重启过，预检结论作废 —— 还原是危险操作，重新预检一次
+        try:
+            info = rst.inspect_backup(pkg)
+        except rst.RestoreError as e:
+            return _back("/admin/system", err=str(e))
+        info["source"] = f"备份包 {pkg.name}"
+        _RST_CACHE[token] = info
+
+    return templates.TemplateResponse(
+        request,
+        "admin/restore.html",
+        {
+            "nav": "system",
+            "info": info,
+            "token": token,
+            "confirm_word": CONFIRM_RESTORE,
+            "verinfo": ver.version_info(),
+            "ok": ok,
+            "err": err,
+            "done": done,
+        },
+    )
+
+
+@router.post("/system/restore/{token}/apply", dependencies=[Depends(require_perm("danger"))])
+def system_restore_apply(
+    token: str,
+    confirm: str = Form(""),
+    note: str = Form(""),
+):
+    """真正还原：留退路 → 换库 → 换档案。**不重启服务，重启必须人来做。**"""
+    if (confirm or "").strip() != CONFIRM_RESTORE:
+        return _back(f"/admin/system/restore/{token}", err=f"确认词不对，请输入「{CONFIRM_RESTORE}」两个字。")
+
+    try:
+        pkg = rst.uploaded_path(token)
+    except rst.RestoreError as e:
+        return _back("/admin/system", err=str(e))
+
+    info = _RST_CACHE.get(token)
+    # 执行前按现况重新预检一次：几分钟前预检的是"当时"的库，
+    # 期间可能又有人录了新数据，摊给管理员看的对比数字得是新鲜的。
+    try:
+        fresh = rst.inspect_backup(pkg)
+        fresh["source"] = info.get("source", "") if info else ""
+    except rst.RestoreError as e:
+        return _back(f"/admin/system/restore/{token}", err=f"执行前复检失败：{e}")
+
+    try:
+        result = rst.apply_restore(pkg, fresh, note=note)
+    except rst.RestoreError as e:
+        return _back(f"/admin/system/restore/{token}", err=str(e))
+    except Exception as e:  # noqa: BLE001
+        return _back(f"/admin/system/restore/{token}", err=f"还原失败：{e}")
+
+    _RST_CACHE.pop(token, None)
+    pkg.unlink(missing_ok=True)
+
+    r = result["restored"]
+    bits = [
+        f"数据还原完成：事件 {r['docs'] if r['docs'] is not None else '?'} 条、"
+        f"任务 {r['tasks'] if r['tasks'] is not None else '?'} 条、"
+        f"档案 {result['archive_files']} 个文件",
+    ]
+    bits.append(f"还原前的数据已存为 data\\backups\\{result['safety_backup']}")
+    if result["safety_warning"]:
+        bits.append("⚠ " + result["safety_warning"])
+    bits.append("⚠ 请立刻重启服务，还原后的数据才会生效")
+    return _back("/admin/system", ok="；".join(bits) + "。")
 
 
 @router.post("/system/clean-orphans", dependencies=[Depends(require_perm("system"))])

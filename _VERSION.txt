@@ -1,0 +1,15 @@
+0.8.0
+# 更新说明（给用系统的人看）
+- 新增「数据还原」：从备份包一键把台账和档案还原回指定时间点，还原前自动留退路
+- 新增「版本信息」卡片：当前版本、发布日期、打包时间、代码更新记录，一页看清
+- 升级入口提示改用 make_release 打标准升级包，版本号自动核对
+
+# 技术变更（给维护者看）
+- app/services/restore_service.py  新增：备份包预检与还原
+- app/services/version_service.py  新增：_VERSION.txt 解析与版本一致性自检
+- deploy/make_release.py          新增：一键打标准升级包（自动带版本号与更新说明）
+- deploy/make_release.bat         新增：不带命令行的打包入口
+- app/routers/admin.py            新增：还原 3 条路由 + 版本信息
+- templates/admin/system.html     新增：数据还原卡片、版本信息卡片
+- templates/admin/restore.html     新增：还原确认页
+- app/__init__.py                 版本号 0.7.0 → 0.8.0

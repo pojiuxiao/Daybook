@@ -73,6 +73,14 @@ ALLOWED_ROOT_FILES = {
     "requirements.txt",
     "README.md",
     "COLLAB.md",
+    # 版本号文件必须能随升级一起换过去。少了这一条，服务器上的
+    # _VERSION.txt 会永远停在装机器时的那个版本 —— 后台「版本信息」卡片
+    # 显示的版本号从此跟实际跑的程序对不上，而且越升越离谱。
+    # （实测：打好的升级包被 inspect_package 判成"拒绝"，就是这个漏项。）
+    "_VERSION.txt",
+    # 版本库的两份配置：跟着程序一起走，内网机器上也能正常提交
+    ".gitignore",
+    ".gitattributes",
 }
 
 # 无论如何都不许碰的（数据、虚拟环境、会话密钥、版本库）

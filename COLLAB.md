@@ -85,6 +85,8 @@
 | `/admin/system/backup`、`/admin/backup/{name}`、`/admin/backup/{name}/delete` | 一键备份 / 下载 / 删除备份 |
 | `/admin/system/health`→`?check=1`、`/admin/system/clean-orphans` | 档案体检 / 清理孤儿文件 |
 | `/admin/system/upgrade/check`、`/admin/system/upgrade/{token}`、`/admin/system/upgrade/{token}/apply`、`/admin/system/upgrade/rollback` | **代码升级**（2026-10-19 新增，灵北星）：上传 zip → 只读体检 → 确认页 → 执行；**只换程序文件，不碰 `data\`**。确认词「升级」/「回滚」。权限沿用 `system` |
+| **`/admin/restore/from-local/{name}`** | **从本机已有备份发起还原**（2026-10-19 新增，灵北星）：GET，跳预检确认页。只读预检，不动数据 |
+| `/admin/system/restore/check`、`/admin/system/restore/{token}`、`/admin/system/restore/{token}/apply` | **数据还原**（2026-10-19 新增，灵北星）：上传备份 zip → 只读预检 → 确认页（摊开「备份里 vs 现在」数据量对比）→ 执行。**只换 `data\task.db` 与 `data\archive\`，程序文件不动**；执行前无条件自动留退路 `data\backups\pre_restore_*.zip`。确认词「还原」。**权限是 `danger`（不是 `backup`）** —— 还原比备份危险得多 |
 | `/admin/system/wipe`、`/admin/system/reset-demo` | **危险操作**，需表单确认词，服务端二次校验 |
 | `/admin/types`、`/admin/types/create`、`/admin/types/{id}/update\|toggle\|move\|delete` | **任务类型**（灵北星维护，2026-10-14 新增，取代旧「办理阶段」），表单 POST + 303 |
 | `/admin/types/{id}`、`/admin/types/{id}/steps/create`、`/admin/types/{id}/steps/{sid}/update\|toggle\|move\|delete` | 该类型下的**固定步骤**维护 |
@@ -101,6 +103,8 @@
 | `archive.html` | `rows`、`stats`、`empty_docs`、`years`、`kinds`、`categories`、`filters` |
 | `base.html` | 全局注入，见 `app/templating.py` |
 | `admin/*.html` | `nav` + 各页数据；全局函数 **`dict_options(kind)`**（读字典表，供登记表单下拉用） |
+| `admin/restore.html` | `nav`、`info`（`inspect_backup` 结果：`counts`/`current`/`archive_files`/`warnings`/`backup_time`…）、`token`、`confirm_word`、`verinfo`、`ok`/`err`/`done` |
+| `admin/system.html` | 原有一切 **+ 新增 `verinfo`（`version_service.version_info()`：版本号/说明/一致性）与 `free_space`** |
 | `admin/phases.html` | **已删除**（页面并入 `/admin/types`） |
 | `admin/types.html` | `nav`、`rows`（每项 `{t, steps, refs}`） |
 | `admin/type_detail.html` | `nav`、`t`、`steps`、`step_refs`（`{step_id: 引用数}`）、`depts`、`staffs` |
