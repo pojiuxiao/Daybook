@@ -1,0 +1,33 @@
+{# 文件导入区（拖拽 + 点选）。调用方需在 <form enctype="multipart/form-data"> 内 include，并传入 max_upload_mb。 #}
+{% set cats = categories if categories is defined else [('original', '事件原件'), ('attachment', '事件附件'), ('evidence', '办理佐证')] %}
+
+<div class="form-grid c3">
+  <div class="field">
+    <label>这批文件算什么</label>
+    <select name="category">
+      {% for key, label in cats %}
+      <option value="{{ key }}" {{ 'selected' if key == 'original' else '' }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <div class="help">原件＝上级事件正文扫描件；附件＝随文附表；佐证＝本院办理过程中形成的材料</div>
+  </div>
+  <div class="field">
+    <label>上传人</label>
+    <input type="text" name="uploader" placeholder="选填，例如：大杨">
+  </div>
+</div>
+
+<div class="upload-zone" id="dropZone">
+  <input type="file" id="fileInput" name="files" multiple
+         accept=".pdf,.ofd,.doc,.docx,.wps,.rtf,.txt,.md,.xls,.xlsx,.et,.csv,.tsv,.ppt,.pptx,.dps,.jpg,.jpeg,.png,.gif,.bmp,.webp,.tif,.tiff,.heic,.zip,.rar,.7z,.xml,.json">
+  <div class="uz-inner">
+    <div class="uz-icon">＋</div>
+    <div class="uz-title">把文件拖到这里，或 <span class="uz-link">点选文件</span></div>
+    <div class="uz-hint">
+      支持 PDF / OFD / 扫描图片 / Word / Excel / PPT / 压缩包；
+      单个不超过 {{ max_upload_mb }}MB，一次最多 30 个
+    </div>
+  </div>
+</div>
+<div class="pick-list" id="pickList"></div>
+<script>window.UPLOAD_MAX_MB = {{ max_upload_mb }};</script>

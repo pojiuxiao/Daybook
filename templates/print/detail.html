@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>{{ task.code }} 任务办理详情单</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <style>
+    @page { size: A4 portrait; margin: 16mm 18mm; }
+    html, body { background: #EEECE6; }
+    body { padding: 18px 0 40px; font-size: 13px; }
+
+    .toolbar {
+      max-width: 820px;
+      margin: 0 auto 14px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 12px 16px;
+    }
+    .toolbar .tip { font-size: 12px; color: var(--text-3); margin-left: auto; }
+
+    .sheet {
+      max-width: 820px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 30px 34px 26px;
+    }
+    .sheet h1 {
+      text-align: center;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      margin: 0 0 4px;
+    }
+    .sheet .sheet-sub {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-2);
+      margin-bottom: 18px;
+    }
+
+    table.form {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 12.5px;
+    }
+    table.form th, table.form td {
+      border: 0.5pt solid #7A7A76;
+      padding: 6px 8px;
+      vertical-align: top;
+      word-break: break-all;
+    }
+    table.form th {
+      background: #F1EFE8;
+      font-weight: 500;
+      text-align: left;
+      width: 92px;
+    }
+    table.form td.c { text-align: center; }
+
+    .sec-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 18px 0 8px;
+      padding-left: 8px;
+      border-left: 3px solid #7A7A76;
+    }
+    .sec-body { font-size: 12.5px; line-height: 1.9; white-space: pre-wrap; }
+
+    table.mini {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 12px;
+    }
+    table.mini th, table.mini td {
+      border: 0.5pt solid #7A7A76;
+      padding: 5px 7px;
+      text-align: center;
+    }
+    table.mini th { background: #F1EFE8; font-weight: 500; }
+    table.mini td.left { text-align: left; }
+
+    .blank { border-bottom: 0.5pt solid #7A7A76; display: inline-block; min-width: 60px; }
+
+    .sign-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 30px;
+      margin-top: 30px;
+      font-size: 12.5px;
+    }
+
+    @media print {
+      html, body { background: #fff; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet { max-width: none; border: none; border-radius: 0; padding: 0; }
+      table.form th, table.mini th { background: #F1EFE8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sec-title { break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="/tasks/{{ task.id }}">返回任务详情</a>
+  <span class="tip">打印时建议选择「纵向 / A4」，并关闭页眉页脚</span>
+</div>
+
+<div class="sheet">
+  <h1>任务办理详情单</h1>
+  <div class="sheet-sub">编号：{{ task.code }}　|　打印日期：{{ printed_at | d }}</div>
+
+  <table class="form">
+    <colgroup>
+      <col style="width:92px"><col style="width:auto"><col style="width:92px"><col style="width:auto">
+    </colgroup>
+    <tbody>
+      <tr>
+        <th>任务名称</th>
+        <td colspan="3">{{ task.title }}</td>
+      </tr>
+      <tr>
+        <th>事件单位</th>
+        <td>{{ doc.source_org if doc else '—' }}</td>
+        <th>文号</th>
+        <td>{{ doc.doc_no if doc else '—' }}</td>
+      </tr>
+      <tr>
+        <th>责任科室</th>
+        <td>{{ task.dept or '—' }}</td>
+        <th>责任人</th>
+        <td>{{ task.owner or '—' }}</td>
+      </tr>
+      <tr>
+        <th>配合科室</th>
+        <td>{{ task.co_depts or '—' }}</td>
+        <th>优先级</th>
+        <td>{{ task.priority_label }}</td>
+      </tr>
+      <tr>
+        <th>下达日期</th>
+        <td>{{ task.issue_date | d }}</td>
+        <th>完成时限</th>
+        <td>{{ task.due_date | d if task.due_date else '常态化' }}</td>
+      </tr>
+      <tr>
+        <th>办理状态</th>
+        <td>{{ task.status_label }}{% if task.progress < 100 %}（进度 {{ task.progress }}%）{% endif %}</td>
+        <th>办结日期</th>
+        <td>{{ task.finish_date | d }}</td>
+      </tr>
+      {% if task.period_label %}
+      <tr>
+        <th>任务类型</th>
+        <td>{{ task.relation_label }}（{{ task.period_label }} 期）</td>
+        <th>周期依据</th>
+        <td>{{ def.source if def else '—' }}</td>
+      </tr>
+      {% elif task.relation == 'rectify' %}
+      <tr>
+        <th>任务类型</th>
+        <td colspan="3">派生整改任务　　整链进度：{{ chain | selectattr('status', 'in', ['done', 'archived']) | list | length }} / {{ chain | length }} 条已办结</td>
+      </tr>
+      {% endif %}
+    </tbody>
+  </table>
+
+  <div class="sec-title">任务内容</div>
+  <div class="sec-body">{{ task.content or '（未填写）' }}</div>
+
+  <div class="sec-title">交付物与验收标准</div>
+  <div class="sec-body">交付物：{{ task.deliverable or '（未填写）' }}
+验收标准：{{ task.standard or '（未填写）' }}</div>
+
+  {% if phases %}
+  <div class="sec-title">办理阶段</div>
+  <table class="mini">
+    <thead>
+      <tr><th style="width:40px;">序号</th><th>阶段名称</th><th style="width:72px;">责任人</th>
+      <th style="width:78px;">完成时限</th><th style="width:82px;">完成情况</th><th style="width:34%;">办理结果</th></tr>
+    </thead>
+    <tbody>
+      {% for p in phases %}
+      <tr>
+        <td>{{ p.seq }}</td>
+        <td class="left">{{ p.name }}{% if p.deliverable %}<span style="color:#666;">（{{ p.deliverable }}）</span>{% endif %}</td>
+        <td>{{ p.owner or p.dept or '—' }}</td>
+        <td>{{ p.due_date | d }}</td>
+        <td>{{ '已完成 ' ~ (p.finish_date | md) if p.status == 'done' else STATUS_LABELS.get(p.status, p.status) }}</td>
+        <td class="left">{{ p.result or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <div class="sec-title">办理过程</div>
+  <div class="sec-body">
+{%- for log in logs | reverse %}
+{{ log.created_at | md }}　{{ log.action_label }}　{{ log.content }}{% if log.operator %}（{{ log.operator }}）{% endif %}
+
+{%- endfor %}
+  </div>
+
+  <div class="sec-title">佐证材料</div>
+  {% if attachments %}
+  <table class="mini">
+    <thead>
+      <tr><th style="width:48px;">序号</th><th style="width:150px;">材料名称</th>
+      <th style="width:80px;">提交情况</th><th>佐证附件（文件名）</th></tr>
+    </thead>
+    <tbody>
+      {% for a in attachments %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td class="left">{{ a.name }}</td>
+        <td>{{ '已提交' if a.status == 'uploaded' else '待提交' }}</td>
+        <td class="left">
+          {% if a.files %}
+          {{ a.file_count }} 个：{{ a.files | map(attribute='name') | join('、') }}
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      {% set loose = files | selectattr('attachment_id', 'none') | list %}
+      {% if loose %}
+      <tr>
+        <td>—</td>
+        <td class="left">其他佐证（未归入材料项）</td>
+        <td>已提交</td>
+        <td class="left">{{ loose | length }} 个：{{ loose | map(attribute='name') | join('、') }}</td>
+      </tr>
+      {% endif %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4" class="left">
+          合计：{{ attachments | length }} 项材料，{{ files | length }} 个佐证附件，占用 {{ files_size_human }}
+        </td>
+      </tr>
+    </tfoot>
+  </table>
+  {% else %}
+  <div class="sec-body">（无）</div>
+  {% endif %}
+
+  {% if chain | length > 1 %}
+  <div class="sec-title">任务链（可溯源）</div>
+  <table class="mini">
+    <thead>
+      <tr><th style="width:48px;">序号</th><th style="width:130px;">任务编号</th><th>任务名称</th>
+      <th style="width:80px;">关系</th><th style="width:100px;">状态</th><th style="width:100px;">办结日期</th></tr>
+    </thead>
+    <tbody>
+      {% for node in chain %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ node.code }}</td>
+        <td class="left">{{ node.title }}</td>
+        <td>{{ node.relation_label }}</td>
+        <td>{{ node.status_label }}</td>
+        <td>{{ node.finish_date | d }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <div class="sec-title">审核意见</div>
+  <div style="border:0.5pt solid #7A7A76;height:72px;padding:6px 8px;font-size:12.5px;"></div>
+
+  <div class="sign-row">
+    <span>承办人签字：<span class="blank" style="min-width:120px;"></span></span>
+    <span>科室负责人：<span class="blank" style="min-width:120px;"></span></span>
+    <span>日期：<span class="blank" style="min-width:110px;"></span></span>
+  </div>
+</div>
+
+</body>
+</html>

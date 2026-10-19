@@ -1,0 +1,18 @@
+<div class="btn-row no-print" style="margin-bottom:14px;">
+  <a class="btn small {{ 'primary' if nav == 'admin' else '' }}" href="/admin">概况</a>
+  {% if 'depts' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'depts' else '' }}" href="/admin/depts">科室管理</a>
+  {% endif %}
+  {% if 'staffs' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'staffs' else '' }}" href="/admin/staffs">人员管理</a>
+  {% endif %}
+  {% if 'dicts' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'dicts' else '' }}" href="/admin/dicts">字典维护</a>
+  {% endif %}
+  {% if 'types' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'types' else '' }}" href="/admin/types">任务类型</a>
+  {% endif %}
+  {% if 'system' in request.state.perms or 'backup' in request.state.perms or 'danger' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'system' else '' }}" href="/admin/system">系统运维</a>
+  {% endif %}
+</div>

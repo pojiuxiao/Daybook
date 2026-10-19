@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}后台管理 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>后台管理</h1>
+    <div class="sub">维护科室、人员、字典与办理阶段，做数据备份与运行体检 —— 这里改的都是"配置"，不会动到台账内容</div>
+  </div>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="metrics" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px;">
+  <div class="metric">
+    <div class="label">事件</div>
+    <div class="value">{{ overview.docs }}<span style="font-size:13px;color:var(--text-3);font-weight:400;"> 份</span></div>
+  </div>
+  <div class="metric">
+    <div class="label">在办任务</div>
+    <div class="value info">{{ overview.open_tasks }}</div>
+  </div>
+  <div class="metric">
+    <div class="label">已归档任务</div>
+    <div class="value success">{{ overview.archived_tasks }}</div>
+  </div>
+  <div class="metric">
+    <div class="label">佐证附件</div>
+    <div class="value">{{ overview.task_files }}</div>
+  </div>
+</div>
+
+<div class="two-col">
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>基础数据</h2>
+        <span class="hint">下拉框里的可选项都来自这里</span>
+      </div>
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid">
+          <thead>
+            <tr><th>项目</th><th style="width:90px;">总数</th><th style="width:110px;">已停用</th><th style="width:110px;">操作</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="title-cell">科室</td>
+              <td>{{ overview.depts }}</td>
+              <td>{{ overview.inactive_depts if overview.inactive_depts else '—' }}</td>
+              <td class="actions"><a href="/admin/depts">维护</a></td>
+            </tr>
+            <tr>
+              <td class="title-cell">人员</td>
+              <td>{{ overview.staffs }}</td>
+              <td>{{ overview.inactive_staffs if overview.inactive_staffs else '—' }}</td>
+              <td class="actions"><a href="/admin/staffs">维护</a></td>
+            </tr>
+            <tr>
+              <td class="title-cell">字典项（密级 / 紧急程度）</td>
+              <td>{{ overview.dicts }}</td>
+              <td>—</td>
+              <td class="actions"><a href="/admin/dicts">维护</a></td>
+            </tr>
+            <tr>
+              <td class="title-cell">任务类型（每类一套固定步骤）</td>
+              <td>{{ overview.task_types }}</td>
+              <td>{{ overview.inactive_task_types if overview.inactive_task_types else '—' }}</td>
+              <td class="actions"><a href="/admin/types">维护</a></td>
+            </tr>
+            <tr>
+              <td class="title-cell">类型下的固定步骤</td>
+              <td>{{ overview.type_steps }}</td>
+              <td>{{ overview.inactive_type_steps if overview.inactive_type_steps else '—' }}</td>
+              <td class="actions"><a href="/admin/types">维护</a></td>
+            </tr>
+            <tr>
+              <td class="title-cell">周期任务定义</td>
+              <td>{{ overview.defs }}</td>
+              <td>—</td>
+              <td class="actions"><a href="/defs">查看</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>业务数据量</h2>
+        <span class="hint">清空或重置前先看看这里</span>
+      </div>
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid">
+          <thead>
+            <tr><th>数据表</th><th style="width:100px;">记录数</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="title-cell">事件</td><td>{{ overview.docs }}</td><td class="hint">收到的任务文件</td></tr>
+            <tr><td class="title-cell">事件档案文件</td><td>{{ overview.doc_files }}</td><td class="hint">原件/附件/办理佐证</td></tr>
+            <tr><td class="title-cell">任务</td><td>{{ overview.tasks }}</td><td class="hint">台账的一行</td></tr>
+            <tr><td class="title-cell">办理记录</td><td>{{ overview.logs }}</td><td class="hint">谁在什么时候改了什么</td></tr>
+            <tr><td class="title-cell">佐证材料项</td><td>{{ overview.attachments }}</td><td class="hint">材料清单</td></tr>
+            <tr><td class="title-cell">佐证附件</td><td>{{ overview.task_files }}</td><td class="hint">任务侧真实文件</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-head"><h2>存储占用</h2><a class="hint" href="/admin/system">详细</a></div>
+      <div style="font-size:13px;line-height:2.1;">
+        <div>台账数据库 <b style="float:right">{{ storage.db_size_human }}</b></div>
+        <div>档案文件 <b style="float:right">{{ storage.archive.size_human }}</b></div>
+        <div>其中事件档 <b style="float:right">{{ storage.archive_docs.size_human }}</b></div>
+        <div>其中任务佐证 <b style="float:right">{{ storage.archive_tasks.size_human }}</b></div>
+        <div>备份包 <b style="float:right">{{ storage.backups.size_human }}</b></div>
+      </div>
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:10px;">
+        所在磁盘可用 {{ storage.disk_free_human }}（已用 {{ storage.disk_used_pct }}%）
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>最近备份</h2><a class="hint" href="/admin/system">全部</a></div>
+      {% if backups %}
+      <div style="font-size:13px;line-height:2;">
+        {% for b in backups %}
+        <div>
+          <a href="/admin/backup/{{ b.name }}">{{ b.created_at | dt }}</a>
+          <span style="color:var(--text-3);font-size:11.5px;float:right;">{{ b.size_human }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">还没有备份。建议上线前先做一份。</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>快捷入口</h2></div>
+      <div class="btn-row">
+        <a class="btn small" href="/">任务台账</a>
+        <a class="btn small" href="/docs">事件登记</a>
+        <a class="btn small" href="/archive">档案库</a>
+        <a class="btn small" href="/defs">周期定义</a>
+      </div>
+    </div>
+
+    {% if request.state.user and request.state.user.role == 'admin' %}
+    <div class="card">
+      <div class="card-head"><h2>系统管理</h2></div>
+      <div class="btn-row">
+        <a class="btn small primary" href="/admin/users">用户与权限</a>
+      </div>
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">新建账号、设角色、给特权用户勾选后台模块权限</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

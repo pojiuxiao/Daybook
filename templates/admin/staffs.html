@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}人员管理 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>人员管理</h1>
+    <div class="sub">
+      责任人与办理人下拉框的来源。<b>停用</b>用于人员调离、退休：不再出现在下拉里，但他的历史任务和办理记录一条不少。
+    </div>
+  </div>
+  <a class="btn" href="/admin">返回后台</a>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="card">
+  <div class="card-head"><h2>新增人员</h2><span class="hint">科室下拉只列启用中的科室</span></div>
+  <form method="post" action="/admin/staffs/create">
+    <div class="form-grid c4">
+      <div class="field">
+        <label>姓名</label>
+        <input type="text" name="name" placeholder="例如：大杨" required>
+      </div>
+      <div class="field">
+        <label>所属科室</label>
+        <select name="dept">
+          <option value="">（未指定）</option>
+          {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>角色</label>
+        <select name="role">
+          {% for code, label in roles %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>联系电话</label>
+        <input type="text" name="phone" placeholder="选填">
+      </div>
+    </div>
+    <div class="btn-row"><button class="btn primary small" type="submit">新增人员</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>人员列表</h2>
+    <span class="hint">{{ rows | length }} 人</span>
+  </div>
+
+  <form method="get" action="/admin/staffs" class="filter-bar" style="padding:0 0 12px;">
+    <select name="dept" onchange="this.form.submit()">
+      <option value="">全部科室</option>
+      {% for d in all_depts %}
+      <option value="{{ d }}" {{ 'selected' if dept == d else '' }}>{{ d }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="btn small" type="submit">筛选</button></noscript>
+  </form>
+
+  {# 每行编辑表单放表格外，控件用 form="id" 关联（form 不允许跨单元格） #}
+  {% for r in rows %}
+  <form id="staff-{{ r.staff.id }}" method="post" action="/admin/staffs/{{ r.staff.id }}/update"></form>
+  {% endfor %}
+
+  <div class="table-wrap" style="border:none;border-radius:0;">
+    <table class="grid">
+      <thead>
+        <tr>
+          <th style="min-width:100px;">姓名</th>
+          <th style="min-width:120px;">所属科室</th>
+          <th style="width:110px;">角色</th>
+          <th style="width:130px;">电话</th>
+          <th style="width:190px;">办理痕迹</th>
+          <th style="width:80px;">状态</th>
+          <th style="width:250px;">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr {% if not r.staff.active %}style="background:var(--surface-2);"{% endif %}>
+          <td>
+            <input type="text" name="name" form="staff-{{ r.staff.id }}" value="{{ r.staff.name }}" required
+                   style="font-size:12.5px;padding:5px 7px;min-width:80px;width:100%;">
+          </td>
+          <td>
+            <select name="dept" form="staff-{{ r.staff.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
+              <option value="">（未指定）</option>
+              {% for d in all_depts %}
+              <option value="{{ d }}" {{ 'selected' if r.staff.dept == d else '' }}>{{ d }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>
+            <select name="role" form="staff-{{ r.staff.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
+              {% for code, label in roles %}
+              <option value="{{ code }}" {{ 'selected' if r.staff.role == code else '' }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td>
+            <input type="text" name="phone" form="staff-{{ r.staff.id }}" value="{{ r.staff.phone }}" placeholder="选填"
+                   style="font-size:12.5px;padding:5px 7px;width:100%;">
+          </td>
+          <td class="tag-line">
+            {% if r.refs.total %}
+              任务 {{ r.refs.tasks }} · 阶段 {{ r.refs.phases }} · 周期 {{ r.refs.defs }} · 记录 {{ r.refs.logs }}
+            {% else %}
+              <span style="color:var(--text-3);">无</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if r.staff.active %}
+              <span class="tag success">在职</span>
+            {% else %}
+              <span class="tag muted">已停用</span>
+            {% endif %}
+          </td>
+          <td class="actions nowrap">
+            <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:8px;"
+                   title="改名后历史任务/阶段/周期定义里还是旧名字，勾上就一起改掉">
+              <input type="checkbox" name="sync_history" value="1" form="staff-{{ r.staff.id }}" style="width:auto;">
+              同步历史
+            </label>
+            <button class="btn small" type="submit" form="staff-{{ r.staff.id }}">保存</button>
+            <form method="post" action="/admin/staffs/{{ r.staff.id }}/toggle" style="display:inline;">
+              <button class="btn small" type="submit">{{ '停用' if r.staff.active else '启用' }}</button>
+            </form>
+            {% if r.refs.total %}
+            <button class="btn small" type="button" disabled
+                    title="已有 {{ r.refs.total }} 条办理痕迹，不能删除。请改用「停用」。">删除</button>
+            {% else %}
+            <form method="post" action="/admin/staffs/{{ r.staff.id }}/delete" style="display:inline;"
+                  onsubmit="return confirm('确认删除「{{ r.staff.name }}」？他没有任何办理痕迹，删除后不可恢复。');">
+              <button class="btn small danger" type="submit">删除</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7"><div class="hint" style="color:var(--text-3);font-size:12px;">没有符合条件的人员。</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

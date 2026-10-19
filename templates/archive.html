@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}档案库 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+{% set err = request.query_params.get('err') %}
+{% set f = filters %}
+
+<div class="page-head">
+  <div>
+    <h1>档案库</h1>
+    <div class="sub">
+      全库共 {{ stats.files }} 个存档文件，占用 {{ stats.size_human }}，覆盖 {{ stats.docs }} 份事件 —— 原件都在
+      <code style="font-size:12px;">data/archive</code> 目录里，拷走即可带走
+    </div>
+  </div>
+  <a class="btn" href="/docs">去事件登记</a>
+</div>
+
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="metrics">
+  <div class="metric">
+    <div class="label">存档文件</div>
+    <div class="value info">{{ stats.files }}</div>
+  </div>
+  <div class="metric">
+    <div class="label">已挂原件的事件</div>
+    <div class="value success">{{ stats.docs }}</div>
+  </div>
+  <div class="metric">
+    <div class="label">档案总占用</div>
+    <div class="value">{{ stats.size_human }}</div>
+  </div>
+  <div class="metric">
+    <div class="label">未挂原件的事件</div>
+    <div class="value {{ 'warning' if empty_docs else '' }}">{{ empty_docs | length }}</div>
+  </div>
+</div>
+
+<form class="filter-bar" method="get" action="/archive">
+  <select name="year">
+    <option value="">全部年度</option>
+    {% for y in years %}
+    <option value="{{ y }}" {{ 'selected' if y == f.year else '' }}>{{ y }} 年度</option>
+    {% endfor %}
+  </select>
+  <select name="kind">
+    <option value="">全部格式</option>
+    {% for key, item in kinds.items() %}
+    <option value="{{ key }}" {{ 'selected' if key == f.kind else '' }}>{{ item[0] }}</option>
+    {% endfor %}
+  </select>
+  <select name="category">
+    <option value="">全部分类</option>
+    {% for key, label in categories %}
+    <option value="{{ key }}" {{ 'selected' if key == f.category else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="order">
+    <option value="new" {{ 'selected' if f.order == 'new' else '' }}>按上传时间</option>
+    <option value="doc" {{ 'selected' if f.order == 'doc' else '' }}>按事件归拢</option>
+    <option value="big" {{ 'selected' if f.order == 'big' else '' }}>按文件大小</option>
+    <option value="name" {{ 'selected' if f.order == 'name' else '' }}>按文件名</option>
+  </select>
+  <input type="text" name="kw" value="{{ f.kw }}" placeholder="搜文件名 / 文号 / 标题 / 事件单位 / 摘要">
+  <button class="btn" type="submit">查档</button>
+  <a class="btn" href="/archive">重置</a>
+</form>
+
+<div class="table-wrap">
+  <table class="grid">
+    <thead>
+      <tr>
+        <th class="num">序号</th>
+        <th>文件名</th>
+        <th class="nowrap">格式</th>
+        <th class="nowrap">分类</th>
+        <th>所属事件</th>
+        <th class="nowrap">文号</th>
+        <th class="nowrap">事件单位</th>
+        <th class="nowrap">收文日期</th>
+        <th class="nowrap">大小</th>
+        <th class="nowrap">存档时间</th>
+        <th class="nowrap">操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rec, doc in rows %}
+      <tr>
+        <td class="num">{{ loop.index }}</td>
+        <td class="title-cell">
+          {{ rec.name }}
+          {% if rec.note %}<div style="font-size:11px;color:var(--text-3);">{{ rec.note }}</div>{% endif %}
+        </td>
+        <td class="nowrap"><span class="tag muted">{{ rec.kind_label }}</span></td>
+        <td class="nowrap"><span class="tag {{ 'teal' if rec.category == 'original' else 'info' }}">{{ rec.category_label }}</span></td>
+        <td><a href="/docs/{{ doc.id }}">{{ doc.title }}</a></td>
+        <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ doc.doc_no or '—' }}</td>
+        <td class="nowrap">{{ doc.source_org or '—' }}</td>
+        <td class="nowrap">{{ doc.received_date | d }}</td>
+        <td class="nowrap">{{ rec.size_human }}</td>
+        <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ rec.uploaded_at | dt }}</td>
+        <td class="actions">
+          {% if rec.is_previewable %}
+          <a href="/archive/{{ rec.id }}?mode=inline" target="_blank">预览</a>
+          {% endif %}
+          <a href="/archive/{{ rec.id }}">下载</a>
+          <a href="/docs/{{ doc.id }}">事件</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="11" class="empty">
+          没有匹配的存档文件。<br>
+          <span style="font-size:12px;">去「事件登记」新增事件时直接选文件，或在事件详情页补充上传原件。</span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if empty_docs %}
+<div class="card" style="margin-top:16px;">
+  <div class="card-head">
+    <h2>这些事件还没挂原件</h2>
+    <span class="hint">共 {{ empty_docs | length }} 份，建议补扫存档，以后查档不用翻柜子</span>
+  </div>
+  <div class="table-wrap" style="border:none;">
+    <table class="grid">
+      <thead>
+        <tr>
+          <th class="num">序号</th>
+          <th class="nowrap">文号</th>
+          <th>事件标题</th>
+          <th class="nowrap">事件单位</th>
+          <th class="nowrap">收文日期</th>
+          <th class="nowrap">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in empty_docs %}
+        <tr>
+          <td class="num">{{ loop.index }}</td>
+          <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ d.doc_no or '—' }}</td>
+          <td class="title-cell"><a href="/docs/{{ d.id }}">{{ d.title }}</a></td>
+          <td class="nowrap">{{ d.source_org or '—' }}</td>
+          <td class="nowrap">{{ d.received_date | d }}</td>
+          <td class="actions"><a href="/docs/{{ d.id }}#files">去上传原件</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}周期任务定义 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+{% set created = request.query_params.get('created') %}
+
+<div class="page-head">
+  <div>
+    <h1>周期任务定义</h1>
+    <div class="sub">按月自查、按季上报这类重复任务，只维护一条定义，到期自动生成当期任务</div>
+  </div>
+  <div class="btn-row">
+    <form method="post" action="/defs/materialize">
+      <button class="btn" type="submit">立即补生成到期任务</button>
+    </form>
+  </div>
+</div>
+
+{% if created %}
+<div class="flash success">本次补生成 {{ created }} 条任务实例。</div>
+{% endif %}
+
+<details class="card" style="padding:0;">
+  <summary style="cursor:pointer;padding:16px 18px;font-size:14px;font-weight:600;list-style:none;">
+    + 新增周期任务定义
+  </summary>
+  <form method="post" action="/defs/new" style="padding:0 18px 18px;">
+    <div class="form-grid c2">
+      <div class="field">
+        <label>任务名称 <span style="color:var(--danger)">*</span></label>
+        <input type="text" name="name" required placeholder="例如：医保基金月度自查">
+      </div>
+      <div class="field">
+        <label>来源依据</label>
+        <input type="text" name="source" placeholder="例如：闽医保〔2026〕38号">
+      </div>
+    </div>
+
+    <div class="form-grid c4">
+      <div class="field">
+        <label>责任科室</label>
+        <select name="dept">
+          <option value="">请选择</option>
+          {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>责任人</label>
+        <select name="owner">
+          <option value="">请选择</option>
+          {% for s in staffs %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>任务类型</label>
+        <select name="type_id">
+          <option value="">不套用类型</option>
+          {% for t in types %}<option value="{{ t.id }}">{{ t.name }}（{{ t.active_steps | length }} 步）</option>{% endfor %}
+        </select>
+        <div class="help">选了类型，每期生成的实例自动带上整套固定阶段</div>
+      </div>
+      <div class="field">
+        <label>重复周期</label>
+        <select name="period">
+          {% for k, v in PERIOD_LABELS.items() %}{% if k != 'none' %}
+          <option value="{{ k }}" {{ 'selected' if k == 'month' else '' }}>{{ v }}</option>
+          {% endif %}{% endfor %}
+        </select>
+      </div>
+      <div class="field" id="genDayField">
+        <label>周期内第几天生成</label>
+        <input type="number" name="gen_day" id="genDay" value="1" min="1" max="28">
+        <div class="help" id="genDayHelp">例如每月 1 日生成当月任务；选「每日」时此设置不生效</div>
+      </div>
+    </div>
+
+    <div class="form-grid c4">
+      <div class="field">
+        <label>默认办理天数</label>
+        <input type="number" name="duration_days" value="20" min="1" max="365">
+      </div>
+      <div class="field">
+        <label>提前提醒天数</label>
+        <input type="number" name="lead_days" value="5" min="0" max="60">
+      </div>
+      <div class="field">
+        <label>生效开始</label>
+        <input type="date" name="start_date" value="{{ today_str }}">
+      </div>
+      <div class="field">
+        <label>生效结束</label>
+        <input type="date" name="end_date">
+        <div class="help">留空表示长期有效</div>
+      </div>
+    </div>
+
+    <div class="form-grid c2">
+      <div class="field">
+        <label>交付物要求</label>
+        <input type="text" name="deliverable" placeholder="例如：月度自查问题清单">
+      </div>
+      <div class="field">
+        <label>需跳过的期次</label>
+        <input type="text" name="skip_periods" placeholder="逗号分隔，例如 2026-02,2026-08">
+      </div>
+    </div>
+
+    <div class="field">
+      <label>任务内容模板</label>
+      <textarea name="content_tpl" placeholder="可用 {period} 代表期次，例如：对 {period} 期间医保结算数据开展自查"></textarea>
+    </div>
+
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" name="need_supervise" value="1" checked style="width:auto;"> 需要督办提醒
+      </label>
+    </div>
+
+    <div class="btn-row" style="margin-top:12px;">
+      <button class="btn primary" type="submit">保存并生成任务</button>
+    </div>
+  </form>
+</details>
+
+<div style="margin-top:16px;">
+  {% for d in defs %}
+  {% set c = counts.get(d.id, {'total': 0, 'open': 0, 'done': 0}) %}
+  <div class="def-card {{ '' if d.active else 'off' }}">
+    <div class="top">
+      <div>
+        <span class="name">{{ d.name }}</span>
+        {% if not d.active %}<span class="tag muted" style="margin-left:8px;">已停用</span>{% endif %}
+        {% if d.need_supervise %}<span class="tag warning" style="margin-left:8px;">督办</span>{% endif %}
+      </div>
+      <div class="btn-row">
+        <span class="tag {{ 'info' if c.open else 'muted' }}">在办 {{ c.open }}</span>
+        <span class="tag {{ 'success' if c.done else 'muted' }}">已办 {{ c.done }}</span>
+        <form method="post" action="/defs/{{ d.id }}/toggle">
+          <button class="btn small" type="submit">{{ '停用' if d.active else '启用' }}</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="meta">
+      <div><span class="k">来源依据</span>　{{ d.source or '—' }}</div>
+      <div><span class="k">周期</span>　{{ PERIOD_LABELS.get(d.period, d.period) }}，第 {{ d.gen_day }} 天生成</div>
+      <div><span class="k">责任</span>　{{ d.dept or '—' }} {{ d.owner or '' }}</div>
+      <div><span class="k">办理期限</span>　{{ d.duration_days }} 天</div>
+      <div><span class="k">任务类型</span>　{% if d.task_type %}{{ d.task_type.name }}（每期自动铺 {{ d.task_type.active_steps | length }} 个阶段）{% else %}不套用{% endif %}</div>
+      <div><span class="k">交付物</span>　{{ d.deliverable or '—' }}</div>
+      <div><span class="k">生效区间</span>　{{ d.start_date | d }} 至 {{ d.end_date | d if d.end_date else '长期' }}</div>
+      <div><span class="k">跳过期次</span>　{{ d.skip_periods or '无' }}</div>
+      <div><span class="k">累计实例</span>　{{ c.total }} 条</div>
+    </div>
+
+    <details class="inline-edit">
+      <summary>编辑定义</summary>
+      <form method="post" action="/defs/{{ d.id }}/update" style="margin-top:12px;">
+        <div class="form-grid c2">
+          <div class="field"><label>任务名称</label><input type="text" name="name" value="{{ d.name }}" required></div>
+          <div class="field"><label>来源依据</label><input type="text" name="source" value="{{ d.source }}"></div>
+        </div>
+        <div class="form-grid c4">
+          <div class="field">
+            <label>责任科室</label>
+            <select name="dept">
+              <option value="">{{ d.dept or '请选择' }}</option>
+              {% for x in depts %}{% if x != d.dept %}<option value="{{ x }}">{{ x }}</option>{% endif %}{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>责任人</label>
+            <select name="owner">
+              <option value="">{{ d.owner or '请选择' }}</option>
+              {% for x in staffs %}{% if x != d.owner %}<option value="{{ x }}">{{ x }}</option>{% endif %}{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>任务类型</label>
+            <select name="type_id">
+              <option value="">不套用类型</option>
+              {% for t in types %}<option value="{{ t.id }}" {{ 'selected' if t.id == d.type_id else '' }}>{{ t.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>重复周期</label>
+            <select name="period">
+              {% for k, v in PERIOD_LABELS.items() %}{% if k != 'none' %}
+              <option value="{{ k }}" {{ 'selected' if k == d.period else '' }}>{{ v }}</option>
+              {% endif %}{% endfor %}
+            </select>
+          </div>
+          <div class="field"><label>周期内第几天生成</label><input type="number" name="gen_day" value="{{ d.gen_day }}" min="1" max="28"></div>
+        </div>
+        <div class="form-grid c4">
+          <div class="field"><label>默认办理天数</label><input type="number" name="duration_days" value="{{ d.duration_days }}"></div>
+          <div class="field"><label>提前提醒天数</label><input type="number" name="lead_days" value="{{ d.lead_days }}"></div>
+          <div class="field"><label>生效开始</label><input type="date" name="start_date" value="{{ d.start_date.isoformat() if d.start_date else '' }}"></div>
+          <div class="field"><label>生效结束</label><input type="date" name="end_date" value="{{ d.end_date.isoformat() if d.end_date else '' }}"></div>
+        </div>
+        <div class="form-grid c2">
+          <div class="field"><label>交付物要求</label><input type="text" name="deliverable" value="{{ d.deliverable }}"></div>
+          <div class="field"><label>需跳过的期次</label><input type="text" name="skip_periods" value="{{ d.skip_periods }}"></div>
+        </div>
+        <div class="field"><label>任务内容模板</label><textarea name="content_tpl">{{ d.content_tpl }}</textarea></div>
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" name="need_supervise" value="1" {{ 'checked' if d.need_supervise else '' }} style="width:auto;"> 需要督办提醒
+          </label>
+        </div>
+        <button class="btn primary" type="submit">保存修改</button>
+      </form>
+    </details>
+  </div>
+  {% else %}
+  <div class="card"><div class="empty">还没有周期任务定义。</div></div>
+  {% endfor %}
+</div>
+
+<script>
+  // 选「每日」时禁用「周期内第几天生成」（每日即当天生成，该设置不生效）
+  function syncGenDay(sel) {
+    var form = sel.closest('form');
+    if (!form) return;
+    var gd = form.querySelector('input[name="gen_day"]');
+    var help = form.querySelector('#genDayHelp');
+    var isDay = sel.value === 'day';
+    if (gd) { gd.disabled = isDay; if (isDay) gd.value = 1; }
+    if (help) help.textContent = isDay
+      ? '选「每日」时此设置不生效，每天自动生成'
+      : '例如每月 1 日生成当月任务；选「每日」时此设置不生效';
+  }
+  document.querySelectorAll('select[name="period"]').forEach(function (sel) {
+    syncGenDay(sel);
+    sel.addEventListener('change', function () { syncGenDay(sel); });
+  });
+</script>
+{% endblock %}

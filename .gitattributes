@@ -1,0 +1,49 @@
+# ============================================================
+#  任务管理系统 - Git 换行与编码规则
+#  为什么要专门写这个文件
+# ============================================================
+#  内网服务器是**中文 Windows**，bat 脚本对换行符极其敏感：
+#  一旦 .bat 被检出成 LF 换行，cmd.exe 解析多行命令会出怪问题
+#  （续行符失效、括号不配对、双击一闪而过）。所以这里把换行
+#  规则钉死，不依赖各人机器上的 core.autocrlf 配置。
+# ============================================================
+
+# ---- bat 必须是 CRLF ----
+*.bat text eol=crlf
+
+# ---- 其余文本统一 CRLF（Windows 环境开发，避免每次检出都产生全文件 diff）----
+*.py    text eol=crlf
+*.html  text eol=crlf
+*.css   text eol=crlf
+*.js    text eol=crlf
+*.md    text eol=crlf
+*.txt   text eol=crlf
+*.json  text eol=crlf
+*.yml   text eol=crlf
+*.yaml  text eol=crlf
+*.csv   text eol=crlf
+
+# ---- 二进制，永远不做换行转换 ----
+*.zip   binary
+*.rar   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.xls   binary
+*.xlsx  binary
+*.doc   binary
+*.docx  binary
+*.ppt   binary
+*.pptx  binary
+*.db    binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.eot   binary
+
+# ---- 提交说明与差异比较用的默认视图 ----
+*.md    diff=markdown
+*.bat   diff=bat

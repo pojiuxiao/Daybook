@@ -1,0 +1,621 @@
+{% extends "base.html" %}
+{% block title %}{{ task.code }} {{ task.title }} · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ task.title }}</h1>
+    <div class="sub">
+      {{ task.code }}
+      <span class="tag {{ task.status_tone }}" style="margin-left:6px;">{{ task.status_label }}</span>
+      {% if task.relation == 'rectify' %}<span class="tag warning">派生整改</span>{% endif %}
+      {% if task.period_label %}<span class="tag teal">{{ task.period_label }} 期</span>{% endif %}
+    </div>
+  </div>
+  <div class="btn-row">
+    <a class="btn" href="/">返回台账</a>
+    <a class="btn primary" href="/print/task/{{ task.id }}" target="_blank">打印详情单</a>
+  </div>
+</div>
+
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+{% if msg %}<div class="flash success">{{ msg }}</div>{% endif %}
+{% if up_err %}<div class="flash danger">{{ up_err }}</div>{% endif %}
+{% if up_note %}<div class="flash warning">{{ up_note }}</div>{% endif %}
+{% if up_ok %}<div class="flash success">已上传并存档 {{ up_ok }} 个佐证附件。</div>{% endif %}
+{% if task.is_overdue %}<div class="flash danger">该任务已逾期 {{ -task.days_left }} 天，请尽快办理。</div>
+{% elif task.days_left is not none and task.days_left <= 3 and task.status not in ('done', 'archived') %}
+<div class="flash warning">距离完成时限还剩 {{ task.days_left }} 天。</div>{% endif %}
+
+<div class="detail-meta">
+  <div><div class="k">任务类型</div><div class="v">
+    {% if task.type_label %}<span class="tag info">{{ task.type_label }}</span>{% else %}—{% endif %}</div></div>
+  <div><div class="k">责任科室</div><div class="v">{{ task.dept or '—' }}</div></div>
+  <div><div class="k">责任人</div><div class="v">{{ task.owner or '—' }}</div></div>
+  <div><div class="k">配合科室</div><div class="v">{{ task.co_depts or '—' }}</div></div>
+  <div><div class="k">优先级</div><div class="v">{{ task.priority_label }}</div></div>
+  <div><div class="k">下达日期</div><div class="v">{{ task.issue_date | d }}</div></div>
+  <div><div class="k">完成时限</div>
+    <div class="v" style="color:{{ 'var(--danger)' if task.is_overdue else 'inherit' }}">
+      {{ task.due_date | d if task.due_date else '常态化' }}</div></div>
+  <div><div class="k">办结日期</div><div class="v">{{ task.finish_date | d }}</div></div>
+  <div><div class="k">进度</div><div class="v">{{ task.progress }}%</div></div>
+</div>
+
+<div class="two-col">
+  <div class="col-main">
+
+    <div class="card">
+      <div class="card-head"><h2>任务内容</h2></div>
+      {% if task.content %}
+      <div style="font-size:13px;white-space:pre-wrap;">{{ task.content }}</div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">未填写任务内容描述</div>
+      {% endif %}
+
+      <div class="form-grid c2" style="margin-top:14px;">
+        <div>
+          <div class="k" style="font-size:11px;color:var(--text-3);">交付物要求</div>
+          <div style="font-size:13px;">{{ task.deliverable or '—' }}</div>
+        </div>
+        <div>
+          <div class="k" style="font-size:11px;color:var(--text-3);">验收标准</div>
+          <div style="font-size:13px;">{{ task.standard or '—' }}</div>
+        </div>
+      </div>
+
+      {% if doc or def %}
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2);">
+        {% if doc %}来源事件：{{ doc.source_org }}　{{ doc.doc_no }}　<a href="/docs/{{ doc.id }}">查看原文登记</a>{% endif %}
+        {% if def %}　周期定义：{{ def.name }}（{{ PERIOD_LABELS.get(def.period, def.period) }}）{% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% set done_n = phases | selectattr('status', 'equalto', 'done') | list | length %}
+    <div class="card">
+      <div class="card-head">
+        <h2>办理阶段</h2>
+        <span class="hint">
+          {% if phases %}已完成 {{ done_n }} / {{ phases | length }} 阶段，进度按阶段自动回算
+          {% elif task.type_label %}这是「{{ task.type_label }}」类任务，按类型一次可铺开整套步骤
+          {% else %}还没有阶段{% endif %}
+        </span>
+        {% if not phases_locked %}
+        <div class="btn-row">
+          {% if task_types %}
+          <button class="btn small primary" type="button" data-edit="phaseApplyDlg">按任务类型铺阶段</button>
+          {% endif %}
+          <button class="btn small" type="button" data-edit="phaseAddDlg">+ 新增单个阶段</button>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if phases %}
+      <div class="steps" style="grid-template-columns: repeat({{ phases | length }}, minmax(0, 1fr));">
+        {% for p in phases %}
+        <div class="step {{ 'done' if p.status == 'done' else ('doing' if p.status == 'doing' else 'todo') }}">
+          <div class="rail">
+            <div class="seg {{ 'seg-x' if loop.first else ('filled' if p.status in ('done', 'doing') else 'seg-blank') }}"></div>
+            <div class="dot"></div>
+            <div class="seg {{ 'seg-x' if loop.last else ('filled' if p.status == 'done' else 'seg-blank') }}"></div>
+          </div>
+          <div class="name">{{ p.name }}</div>
+          <div class="date">
+            {% if p.status == 'done' %}完成 {{ p.finish_date | md }}
+            {% else %}时限 {{ p.due_date | md }}{% endif %}
+            {% if p.dept %}　{{ p.dept }}{% endif %}
+            {% if p.owner %}　{{ p.owner }}{% endif %}
+          </div>
+          {% if p.result %}<div class="step-result" title="{{ p.result }}">{{ p.result }}</div>{% endif %}
+          {% if not phases_locked %}
+          <div class="step-ops">
+            {% if p.status != 'done' %}
+            <a href="javascript:void(0)" data-edit="phaseDone-{{ p.id }}">标记完成</a>
+            {% endif %}
+            <a href="javascript:void(0)" data-edit="phaseEdit-{{ p.id }}">编辑</a>
+            {% if not loop.first %}
+            <form method="post" action="/tasks/{{ task.id }}/phases/{{ p.id }}/move">
+              <input type="hidden" name="dir" value="up">
+              <button type="submit" class="op-link" title="上移">↑</button>
+            </form>
+            {% endif %}
+            {% if not loop.last %}
+            <form method="post" action="/tasks/{{ task.id }}/phases/{{ p.id }}/move">
+              <input type="hidden" name="dir" value="down">
+              <button type="submit" class="op-link" title="下移">↓</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/tasks/{{ task.id }}/phases/{{ p.id }}/delete"
+                  onsubmit="return confirm('确认删除阶段「{{ p.name }}」？任务进度会按剩余阶段重算。');">
+              <button type="submit" class="op-link danger-link" title="删除">删</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">还没有办理阶段；多步推进的活可拆成阶段，简单任务直接更新进度即可。</div>
+      {% endif %}
+    </div>
+
+    {# 阶段管理弹窗：新增 + 每阶段一个编辑 #}
+    {% if not phases_locked %}
+    <dialog id="phaseAddDlg" class="task-dlg">
+      <form method="post" action="/tasks/{{ task.id }}/phases/add">
+        <div class="dlg-head">
+          <h3>新增办理阶段 <span class="tag muted">{{ task.code }}</span></h3>
+          <span class="hint">排在最后一个</span>
+        </div>
+        {% if step_choices %}
+        <div class="field">
+          <label>从类型步骤取值</label>
+          <select class="step-pick">
+            <option value="">（不从类型取，自己填）</option>
+            {% for c in step_choices %}
+            <option value="{{ c.step.id }}"
+                    data-name="{{ c.step.name }}"
+                    data-dept="{{ c.step.dept }}"
+                    data-owner="{{ c.step.owner }}"
+                    data-days="{{ c.step.days }}"
+                    data-deliv="{{ c.step.deliverable }}">
+              {{ c.tname }} · {{ c.step.name }}{% if c.step.deliverable %}（{{ c.step.deliverable }}）{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:4px;">
+            选中后自动填入阶段名称、承办科室、责任人、交付物，时限按下达日 + 预计天数推算，仍可再改。
+            类型与步骤在「后台管理 → 任务类型」维护
+          </div>
+        </div>
+        {% endif %}
+        <div class="field">
+          <label>阶段名称 <span style="color:var(--danger)">*</span></label>
+          <input type="text" name="name" required placeholder="例如：形成问题清单并内部复核">
+        </div>
+        <div class="form-grid c2">
+          <div class="field">
+            <label>承办科室</label>
+            <select name="dept">
+              <option value="">（未指定）</option>
+              {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>责任人</label>
+            <select name="owner">
+              <option value="">（未指定）</option>
+              {% for s in staffs %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="form-grid c2">
+          <div class="field">
+            <label>时限</label>
+            <input type="date" name="due">
+          </div>
+          <div class="field">
+            <label>预计办理天数（仅用于推算时限）</label>
+            <input type="number" class="step-days" min="0" max="365" placeholder="例如 3">
+          </div>
+        </div>
+        <div class="field">
+          <label>交付物要求</label>
+          <input type="text" name="deliverable" placeholder="选填，例如：问题清单">
+        </div>
+        <div class="field">
+          <label>经办人（记入办理记录）</label>
+          <input type="text" name="operator" placeholder="选填">
+        </div>
+        <div class="dlg-foot">
+          <button class="btn primary" type="submit">新增阶段</button>
+          <button class="btn" type="button" data-close>取消</button>
+        </div>
+      </form>
+    </dialog>
+
+    {% if task_types %}
+    <dialog id="phaseApplyDlg" class="task-dlg">
+      <form method="post" action="/tasks/{{ task.id }}/phases/apply-type">
+        <div class="dlg-head">
+          <h3>按任务类型铺阶段 <span class="tag muted">{{ task.code }}</span></h3>
+          <span class="hint">一次把这类任务的整套固定步骤铺好</span>
+        </div>
+        <div class="field">
+          <label>任务类型 <span style="color:var(--danger)">*</span></label>
+          <select name="type_id" required>
+            <option value="">请选择任务类型</option>
+            {% for t in task_types %}
+            <option value="{{ t.id }}" {{ 'selected' if t.id == task.type_id else '' }}>{{ t.name }}（{{ t.active_steps | length }} 步）</option>
+            {% endfor %}
+          </select>
+          <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:4px;">
+            各步时限按"预计办理天数"相对倒排，末步对齐本任务完成时限；已有同名阶段自动跳过，不会重复铺。
+            类型和步骤在「后台管理 → 任务类型」维护
+          </div>
+        </div>
+        <div class="field">
+          <label>经办人（记入办理记录）</label>
+          <input type="text" name="operator" placeholder="选填">
+        </div>
+        <div class="dlg-foot">
+          <button class="btn primary" type="submit">按类型铺开阶段</button>
+          <button class="btn" type="button" data-close>取消</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
+
+    {% for p in phases %}
+    {% if p.status != 'done' and not phases_locked %}
+    <dialog id="phaseDone-{{ p.id }}" class="task-dlg">
+      <form method="post" action="/tasks/{{ task.id }}/phase/{{ p.id }}">
+        <input type="hidden" name="status" value="done">
+        <div class="dlg-head">
+          <h3>标记完成 <span class="tag muted">第 {{ p.seq }} 步 · {{ p.name }}</span></h3>
+          <span class="hint">完成后进度按阶段自动回算</span>
+        </div>
+        <div class="field">
+          <label>办理结果 <span style="color:var(--danger)">*</span></label>
+          <textarea name="result" rows="3" required
+                    placeholder="这一步实际办成了什么，例如：测算表已出，科室会签意见 3 条（会打印在办理详情单里）"></textarea>
+          {% if p.deliverable %}<div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:4px;">交付物要求：{{ p.deliverable }}</div>{% endif %}
+        </div>
+        <div class="field">
+          <label>经办人（记入办理记录）</label>
+          <input type="text" name="operator" placeholder="选填">
+        </div>
+        <div class="dlg-foot">
+          <button class="btn primary" type="submit">确认完成</button>
+          <button class="btn" type="button" data-close>取消</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
+    <dialog id="phaseEdit-{{ p.id }}" class="task-dlg">
+      <form method="post" action="/tasks/{{ task.id }}/phases/{{ p.id }}/update">
+        <div class="dlg-head">
+          <h3>编辑阶段 <span class="tag muted">第 {{ p.seq }} 步</span></h3>
+          <span class="tag {{ 'success' if p.status == 'done' else ('info' if p.status == 'doing' else 'muted') }}">
+            {{ '已完成' if p.status == 'done' else ('进行中' if p.status == 'doing' else '未开始') }}
+          </span>
+        </div>
+        <div class="field">
+          <label>阶段名称 <span style="color:var(--danger)">*</span></label>
+          <input type="text" name="name" required value="{{ p.name }}">
+        </div>
+        <div class="form-grid c2">
+          <div class="field">
+            <label>承办科室</label>
+            <select name="dept">
+              <option value="">（未指定）</option>
+              {% for d in depts %}<option value="{{ d }}" {{ 'selected' if d == p.dept else '' }}>{{ d }}</option>{% endfor %}
+              {% if p.dept and p.dept not in depts %}<option value="{{ p.dept }}" selected>{{ p.dept }}</option>{% endif %}
+            </select>
+          </div>
+          <div class="field">
+            <label>责任人</label>
+            <select name="owner">
+              <option value="">（未指定）</option>
+              {% for s in staffs %}<option value="{{ s }}" {{ 'selected' if s == p.owner else '' }}>{{ s }}</option>{% endfor %}
+              {% if p.owner and p.owner not in staffs %}<option value="{{ p.owner }}" selected>{{ p.owner }}</option>{% endif %}
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>时限</label>
+          <input type="date" name="due" value="{{ p.due_date.isoformat() if p.due_date else '' }}">
+        </div>
+        <div class="field">
+          <label>交付物要求</label>
+          <input type="text" name="deliverable" value="{{ p.deliverable }}">
+        </div>
+        <div class="field">
+          <label>办理结果{% if p.status == 'done' %} <span class="tag success">已完成</span>{% endif %}</label>
+          <textarea name="result" rows="3" placeholder="这一步实际办成了什么（会打印在办理详情单里）">{{ p.result }}</textarea>
+        </div>
+        <div class="field">
+          <label>经办人（记入办理记录）</label>
+          <input type="text" name="operator" placeholder="选填">
+        </div>
+        <div class="dlg-foot">
+          <button class="btn primary" type="submit">保存修改</button>
+          <button class="btn" type="button" data-close>取消</button>
+          <span class="help" style="margin-left:auto;color:var(--text-3);font-size:12px;">改动会写进办理记录</span>
+        </div>
+      </form>
+    </dialog>
+    {% endfor %}
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head">
+        <h2>办理记录</h2>
+        <span class="hint">共 {{ logs | length }} 条</span>
+      </div>
+      {% if logs %}
+      <div class="timeline">
+        {% for log in logs %}
+        <div class="item {{ 'hl' if log.action in ('finish', 'derive', 'archive', 'return') else '' }}">
+          <div class="when">{{ log.created_at | dt }}{% if log.operator %}　{{ log.operator }}{% endif %}</div>
+          <div class="what">
+            <span class="tag muted" style="font-size:11px;margin-right:6px;">{{ log.action_label }}</span>{{ log.content }}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">暂无办理记录</div>
+      {% endif %}
+
+      <form method="post" action="/tasks/{{ task.id }}/log" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div class="field">
+          <label>追加办理记录</label>
+          <textarea name="content" placeholder="例如：10-20 已联系医保办调取结算数据"></textarea>
+        </div>
+        <div class="btn-row">
+          <input type="text" name="operator" placeholder="记录人" style="width:140px;">
+          <button class="btn" type="submit">保存记录</button>
+        </div>
+      </form>
+    </div>
+
+  </div>
+
+  <div class="col-side">
+
+    <div class="card">
+      <div class="card-head"><h2>办理操作</h2></div>
+
+      {% if next_statuses %}
+      <div class="btn-row">
+        {% for s in next_statuses %}
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="to" value="{{ s }}">
+          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">
+            {%- if s == 'doing' -%}{{ '退回重办' if task.status == 'reviewing' else '开始办理' }}
+            {%- elif s == 'reviewing' -%}提交审核
+            {%- elif s == 'done' -%}审核通过并办结
+            {%- elif s == 'archived' -%}归档闭环
+            {%- else -%}{{ STATUS_LABELS.get(s, s) }}{%- endif -%}
+          </button>
+        </form>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">该任务已归档闭环，无可用操作。</div>
+      {% endif %}
+
+      <form method="post" action="/tasks/{{ task.id }}/progress" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div class="field">
+          <label>更新进度（当前 {{ task.progress }}%）</label>
+          <input type="number" name="progress" min="0" max="100" value="{{ task.progress }}">
+        </div>
+        <div class="field">
+          <label>备注</label>
+          <input type="text" name="note" placeholder="选填">
+        </div>
+        <div class="btn-row">
+          <input type="text" name="operator" placeholder="操作人" style="width:110px;">
+          <button class="btn" type="submit">保存进度</button>
+        </div>
+      </form>
+
+      {% if task.status in ('done', 'rectifying') %}
+      <details class="inline-edit">
+        <summary>+ 派生整改任务</summary>
+        <form method="post" action="/tasks/{{ task.id }}/derive" style="margin-top:10px;">
+          <div class="field">
+            <label>整改任务名称 <span style="color:var(--danger)">*</span></label>
+            <input type="text" name="title" required placeholder="例如：收费项目违规整改">
+          </div>
+          <div class="field">
+            <label>责任科室</label>
+            <select name="dept">
+              <option value="{{ task.dept }}">{{ task.dept or '沿用原任务' }}</option>
+              {% for d in depts %}{% if d != task.dept %}<option value="{{ d }}">{{ d }}</option>{% endif %}{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>责任人</label>
+            <select name="owner">
+              <option value="{{ task.owner }}">{{ task.owner or '沿用原任务' }}</option>
+              {% for s in staffs %}{% if s != task.owner %}<option value="{{ s }}">{{ s }}</option>{% endif %}{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>整改时限</label>
+            <input type="date" name="due">
+          </div>
+          <div class="field">
+            <label>整改要求</label>
+            <textarea name="content" style="min-height:56px;"></textarea>
+          </div>
+          <button class="btn primary" type="submit">创建整改任务</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>任务链</h2>
+        <span class="hint">共 {{ chain | length }} 条</span>
+      </div>
+      <div class="chain">
+        {% for node in chain %}
+        <div class="node {{ 'current' if node.id == task.id else '' }}">
+          <a href="/tasks/{{ node.id }}">{{ node.code }}</a>　{{ node.title }}
+          <span class="tag {{ node.status_tone }}" style="font-size:11px;">{{ node.status_label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% if chain | length == 1 %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;margin-top:6px;">暂无关联任务。办结后如发现问题，可派生整改任务挂在本任务下。</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>佐证材料</h2>
+        <span class="hint">
+          {{ attachments | selectattr('status', 'equalto', 'uploaded') | list | length }} / {{ attachments | length }} 项已交
+          {%- if files %}　·　附件 {{ files | length }} 个 · {{ files_size_human }}{% endif %}
+        </span>
+      </div>
+
+      {% if task.status == 'archived' %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">任务已归档，佐证材料只读。</div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;margin-bottom:8px;">
+        支持 PDF / OFD / Word / Excel / 图片 等，单个不超过 {{ max_upload_mb }}MB，一次最多 {{ max_files }} 个；上传后该材料项自动记为「已交」。
+      </div>
+      {% endif %}
+
+      {% if files %}
+      <div class="btn-row" style="margin-bottom:10px;">
+        <a class="btn small" href="/tasks/{{ task.id }}/files.zip">打包下载全部佐证（{{ files | length }} 个）</a>
+      </div>
+      {% endif %}
+
+      {% for a in attachments %}
+      <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+        <div class="row" style="align-items:center;gap:8px;">
+          <span style="flex:1;min-width:0;">
+            {{ loop.index }}. {{ a.name }}
+            <span class="tag {{ 'success' if a.status == 'uploaded' else 'muted' }}" style="font-size:11px;">{{ a.status_label }}</span>
+            {% if a.file_count %}<span class="tag info" style="font-size:11px;">附件 {{ a.file_count }} 个</span>{% endif %}
+          </span>
+          {% if not a.files and task.status != 'archived' %}
+          <form method="post" action="/tasks/{{ task.id }}/attachment/{{ a.id }}/toggle">
+            <button class="btn small" type="submit">{{ '撤销' if a.status == 'uploaded' else '标记已交' }}</button>
+          </form>
+          {% endif %}
+        </div>
+
+        {% for f in a.files %}
+        <div class="row" style="align-items:center;gap:8px;padding:3px 0 3px 10px;">
+          <span class="tag muted" style="font-size:10px;">{{ f.kind_label }}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;">{{ f.name }}</span>
+          <span style="color:var(--text-3);font-size:12px;">{{ f.size_human }}</span>
+          {% if f.is_previewable %}<a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}?mode=inline" target="_blank">预览</a>{% endif %}
+          <a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}">下载</a>
+          {% if task.status != 'archived' %}
+          <form method="post" action="/tasks/{{ task.id }}/files/{{ f.id }}/delete"
+                onsubmit="return confirm('确认删除该附件？磁盘上的文件会一并删除。');">
+            <button class="btn small" type="submit">删除</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+
+        {% if task.status != 'archived' %}
+        <form method="post" action="/tasks/{{ task.id }}/files" enctype="multipart/form-data" style="margin-top:6px;">
+          <input type="hidden" name="attachment_id" value="{{ a.id }}">
+          <div class="row" style="align-items:center;gap:8px;">
+            <input type="file" name="files" multiple style="flex:1;min-width:0;font-size:12px;">
+            <input type="text" name="uploader" placeholder="提交人" style="width:96px;font-size:12px;">
+            <button class="btn small primary" type="submit">上传附件</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">暂无材料项</div>
+      {% endfor %}
+
+      {# 未归入材料项的通用佐证 #}
+      {% set loose = files | selectattr('attachment_id', 'none') | list %}
+      {% if loose %}
+      <div style="border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+        <div style="font-size:13px;margin-bottom:4px;">其他佐证（未归入材料项）</div>
+        {% for f in loose %}
+        <div class="row" style="align-items:center;gap:8px;padding:3px 0 3px 10px;">
+          <span class="tag muted" style="font-size:10px;">{{ f.kind_label }}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;">{{ f.name }}</span>
+          <span style="color:var(--text-3);font-size:12px;">{{ f.size_human }}</span>
+          <a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}">下载</a>
+          {% if task.status != 'archived' %}
+          <form method="post" action="/tasks/{{ task.id }}/files/{{ f.id }}/delete"
+                onsubmit="return confirm('确认删除该附件？磁盘上的文件会一并删除。');">
+            <button class="btn small" type="submit">删除</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if task.status != 'archived' %}
+      <details style="margin-top:10px;">
+        <summary style="cursor:pointer;font-size:13px;color:var(--text-2);">其他佐证 / 新增材料项</summary>
+        <form method="post" action="/tasks/{{ task.id }}/files" enctype="multipart/form-data" style="margin-top:8px;">
+          <div class="row" style="align-items:center;gap:8px;">
+            <input type="file" name="files" multiple style="flex:1;min-width:0;font-size:12px;">
+            <input type="text" name="uploader" placeholder="提交人" style="width:96px;font-size:12px;">
+            <button class="btn small" type="submit">上传（不挂材料项）</button>
+          </div>
+        </form>
+
+        <form method="post" action="/tasks/{{ task.id }}/attachment" style="margin-top:10px;">
+          <textarea name="names" placeholder="每行一项材料名称，例如：退费凭证" style="min-height:56px;"></textarea>
+          <div class="btn-row" style="margin-top:8px;">
+            <button class="btn small" type="submit">添加材料项</button>
+          </div>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // 阶段管理弹窗：新增 / 编辑。点开是原生 dialog，无依赖
+  document.querySelectorAll("[data-edit]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var dlg = document.getElementById(btn.getAttribute("data-edit"));
+      if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+    });
+  });
+  document.querySelectorAll("dialog [data-close]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      btn.closest("dialog").close();
+    });
+  });
+
+  // 新增阶段：选中"类型下的步骤" → 自动填入名称/承办科室/责任人/交付物，时限按下达日 + 预计天数推算
+  function isoPlusDays(days) {
+    if (!days) return "";
+    var d = new Date();
+    d.setDate(d.getDate() + parseInt(days, 10));
+    var m = ("0" + (d.getMonth() + 1)).slice(-2);
+    var day = ("0" + d.getDate()).slice(-2);
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+
+  document.querySelectorAll("select.step-pick").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var dlg = sel.closest("dialog");
+      var opt = sel.options[sel.selectedIndex];
+      if (!dlg || !opt || !opt.value) return;
+      function set(selector, val) {
+        var el = dlg.querySelector(selector);
+        if (el && val) el.value = val;
+      }
+      set('input[name="name"]', opt.getAttribute("data-name"));
+      set('select[name="dept"]', opt.getAttribute("data-dept"));
+      set('select[name="owner"]', opt.getAttribute("data-owner"));
+      set('input[name="deliverable"]', opt.getAttribute("data-deliv"));
+      var days = opt.getAttribute("data-days");
+      set('input.step-days', days);
+      set('input[name="due"]', isoPlusDays(days));
+      var nameEl = dlg.querySelector('input[name="name"]');
+      if (nameEl) nameEl.focus();
+    });
+  });
+</script>
+{% endblock %}

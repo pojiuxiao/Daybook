@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}编辑用户 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>编辑用户：{{ u.username }}</h1>
+    <div class="sub">修改显示名、角色、重置密码，并给特权用户勾选可访问的后台模块。</div>
+  </div>
+  <a class="btn" href="/admin/users">返回列表</a>
+</div>
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="two-col">
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head"><h2>基本信息</h2></div>
+      <form method="post" action="/admin/users/{{ u.id }}/update" class="form-stack">
+        <label>显示名</label>
+        <input type="text" name="display_name" value="{{ u.display_name }}" placeholder="显示名（可选）">
+        <label>角色</label>
+        <select name="role">
+          {% for code, label in roles %}
+          <option value="{{ code }}" {{ 'selected' if u.role == code else '' }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <label>重置密码（留空则不修改）</label>
+        <input type="password" name="password" placeholder="留空 = 不改密码" autocomplete="new-password">
+        <button class="btn primary" type="submit">保存基本信息</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>后台模块授权</h2>
+        <span class="hint">仅特权用户生效；管理员默认全开，普通用户无后台</span>
+      </div>
+      {% if u.role != 'privileged' %}
+      <div class="help" style="color:var(--text-3);font-size:12.5px;">
+        当前角色为「{{ USER_ROLE_LABELS[u.role] }}」，授权对其不生效。把角色改为「特权用户」后再勾选下方模块。
+      </div>
+      {% endif %}
+      <form method="post" action="/admin/users/{{ u.id }}/perms" class="perm-grid">
+        {% for code in perms %}
+        <label class="perm-item {{ 'disabled' if u.role != 'privileged' else '' }}">
+          <input type="checkbox" name="perms" value="{{ code }}"
+                 {{ 'checked' if code in owned else '' }} {{ 'disabled' if u.role != 'privileged' else '' }}>
+          <span>{{ perm_labels[code] }}</span>
+        </label>
+        {% endfor %}
+        <div style="grid-column:1/-1;margin-top:8px;">
+          <button class="btn primary" type="submit" {{ 'disabled' if u.role != 'privileged' else '' }}>保存授权</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

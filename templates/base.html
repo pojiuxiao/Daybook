@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+{% set path = request.url.path %}
+{% set nav = nav_counts() %}
+<div class="layout">
+  <aside class="sidebar no-print">
+    <div class="brand">任务管理系统<small>公文督办 · 台账打印</small></div>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if path == '/' else '' }}">任务台账</a>
+      <a href="/docs" class="{{ 'active' if path.startswith('/docs') else '' }}">事件登记</a>
+      <a href="/archive" class="{{ 'active' if path.startswith('/archive') else '' }}">档案库</a>
+      <a href="/defs" class="{{ 'active' if path.startswith('/defs') else '' }}">周期任务定义</a>
+      <a href="/print/list" class="{{ 'active' if path.startswith('/print') else '' }}">打印中心</a>
+      {% if request.state.user and request.state.user.role != 'user' %}
+      <a href="/admin" class="{{ 'active' if path.startswith('/admin') else '' }}">后台管理</a>
+      {% endif %}
+    </nav>
+
+    <div class="nav-title">待办提醒</div>
+    <div style="padding:0 20px;font-size:12px;color:var(--text-2);line-height:2;">
+      <div>在办任务 <b style="float:right">{{ nav.open }}</b></div>
+      <div>三日内到期 <b style="float:right;color:var(--warning)">{{ nav.due_soon }}</b></div>
+      <div>已逾期 <b style="float:right;color:var(--danger)">{{ nav.overdue }}</b></div>
+    </div>
+
+    {% if request.state.user %}
+    <div class="nav-title">当前登录</div>
+    <div class="user-box">
+      <div class="user-name">{{ request.state.user.display_name }}
+        <span class="role-tag">{{ USER_ROLE_LABELS[request.state.user.role] }}</span></div>
+      <a href="/logout" class="logout-link">退出登录</a>
+    </div>
+    {% endif %}
+
+    <div class="sidebar-foot">
+      数据 data/task.db　档案 data/archive<br>版本 v{{ APP_VERSION }}
+    </div>
+  </aside>
+
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}{{ t.name }} · 固定步骤 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t.name }}</h1>
+    <div class="sub">
+      这类任务固定要走的步骤。拆解或套用时按这里的顺序一次铺好，共 {{ steps | length }} 步
+      {%- if t.total_days %}，预计 {{ t.total_days }} 天{% endif %}
+      {% if not t.active %}<span class="tag muted" style="margin-left:6px;">类型已停用</span>{% endif %}
+    </div>
+  </div>
+  <div class="btn-row">
+    <a class="btn" href="/admin/types">返回类型清单</a>
+    <a class="btn" href="/admin">返回后台</a>
+  </div>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="card">
+  <div class="card-head">
+    <h2>固定步骤</h2>
+    <span class="hint">默认科室 / 责任人 / 天数只是"套用时自动带上"，之后每一条任务还能各自改</span>
+  </div>
+
+  {% for s in steps %}
+  <form id="step-{{ s.id }}" method="post" action="/admin/types/{{ t.id }}/steps/{{ s.id }}/update"></form>
+  {% endfor %}
+
+  <div class="table-wrap" style="border:none;border-radius:0;">
+    <table class="grid">
+      <thead>
+        <tr>
+          <th style="width:74px;">顺序</th>
+          <th style="min-width:130px;">步骤名称</th>
+          <th style="min-width:130px;">默认承办科室</th>
+          <th style="min-width:110px;">默认责任人</th>
+          <th style="width:88px;">预计天数</th>
+          <th style="min-width:160px;">默认交付物要求</th>
+          <th style="min-width:110px;">备注</th>
+          <th style="width:76px;">已被用</th>
+          <th style="width:76px;">状态</th>
+          <th style="width:236px;">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in steps %}
+        <tr {% if not s.active %}style="background:var(--surface-2);"{% endif %}>
+          <td class="nowrap">
+            <form method="post" action="/admin/types/{{ t.id }}/steps/{{ s.id }}/move" style="display:inline;">
+              <input type="hidden" name="delta" value="-1">
+              <button class="btn small" type="submit" {{ 'disabled' if loop.first else '' }} title="上移">↑</button>
+            </form>
+            <form method="post" action="/admin/types/{{ t.id }}/steps/{{ s.id }}/move" style="display:inline;">
+              <input type="hidden" name="delta" value="1">
+              <button class="btn small" type="submit" {{ 'disabled' if loop.last else '' }} title="下移">↓</button>
+            </form>
+          </td>
+          <td>
+            <input type="text" name="name" form="step-{{ s.id }}" value="{{ s.name }}" required
+                   style="font-size:12.5px;padding:5px 7px;width:100%;">
+          </td>
+          <td>
+            <select name="dept" form="step-{{ s.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
+              <option value="">（不指定）</option>
+              {% for d in depts %}<option value="{{ d }}" {{ 'selected' if d == s.dept else '' }}>{{ d }}</option>{% endfor %}
+              {% if s.dept and s.dept not in depts %}<option value="{{ s.dept }}" selected>{{ s.dept }}</option>{% endif %}
+            </select>
+          </td>
+          <td>
+            <select name="owner" form="step-{{ s.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
+              <option value="">（不指定）</option>
+              {% for p in staffs %}<option value="{{ p }}" {{ 'selected' if p == s.owner else '' }}>{{ p }}</option>{% endfor %}
+              {% if s.owner and s.owner not in staffs %}<option value="{{ s.owner }}" selected>{{ s.owner }}</option>{% endif %}
+            </select>
+          </td>
+          <td>
+            <input type="number" name="days" form="step-{{ s.id }}" value="{{ s.days }}" min="0" max="365"
+                   title="预计办理天数：只用于按事件时限倒排各步截止日"
+                   style="font-size:12.5px;padding:5px 7px;width:100%;">
+          </td>
+          <td>
+            <input type="text" name="deliverable" form="step-{{ s.id }}" value="{{ s.deliverable }}"
+                   placeholder="选填，套用时自动填入阶段的交付物" style="font-size:12.5px;padding:5px 7px;width:100%;">
+          </td>
+          <td>
+            <input type="text" name="remark" form="step-{{ s.id }}" value="{{ s.remark }}" placeholder="选填"
+                   style="font-size:12.5px;padding:5px 7px;width:100%;">
+          </td>
+          <td class="nowrap">{{ step_refs.get(s.id, 0) }} 条</td>
+          <td>
+            {% if s.active %}
+              <span class="tag success">启用</span>
+            {% else %}
+              <span class="tag muted">已停用</span>
+            {% endif %}
+          </td>
+          <td class="actions nowrap">
+            <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:6px;"
+                   title="改了步骤名后，已有任务里还是旧名，勾上就一起改掉">
+              <input type="checkbox" name="sync_history" value="1" form="step-{{ s.id }}" style="width:auto;">
+              同步历史
+            </label>
+            <button class="btn small" type="submit" form="step-{{ s.id }}">保存</button>
+            <form method="post" action="/admin/types/{{ t.id }}/steps/{{ s.id }}/toggle" style="display:inline;">
+              <button class="btn small" type="submit">{{ '停用' if s.active else '启用' }}</button>
+            </form>
+            {% if step_refs.get(s.id, 0) %}
+            <button class="btn small" type="button" disabled
+                    title="已被 {{ step_refs.get(s.id) }} 条任务的办理阶段使用，不能删除。请改用「停用」。">删除</button>
+            {% else %}
+            <form method="post" action="/admin/types/{{ t.id }}/steps/{{ s.id }}/delete" style="display:inline;"
+                  onsubmit="return confirm('确认删除步骤「{{ s.name }}」？');">
+              <button class="btn small danger" type="submit">删除</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="10"><div class="hint" style="color:var(--text-3);font-size:12px;">这个类型还没有步骤，用下面表单按办理顺序一条条加。</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
+    <form method="post" action="/admin/types/{{ t.id }}/steps/create" class="btn-row">
+      <input type="text" name="name" placeholder="新增步骤，例如：成本测算" required style="min-width:150px;">
+      <select name="dept" style="min-width:130px;">
+        <option value="">默认承办科室（选填）</option>
+        {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+      </select>
+      <select name="owner" style="min-width:120px;">
+        <option value="">默认责任人（选填）</option>
+        {% for p in staffs %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+      </select>
+      <input type="number" name="days" value="3" min="0" max="365" title="预计办理天数" style="width:88px;">
+      <input type="text" name="deliverable" placeholder="默认交付物（选填）" style="min-width:170px;">
+      <input type="text" name="remark" placeholder="备注（选填）" style="min-width:110px;">
+      <button class="btn primary small" type="submit">新增步骤</button>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="background:var(--surface-2);">
+  <div class="card-head"><h2>套用与倒排规则</h2><span class="hint">了解这几条，就知道时间是怎么算出来的</span></div>
+  <div class="table-wrap" style="border:none;border-radius:0;">
+    <table class="grid">
+      <thead>
+        <tr><th style="width:190px;">规则</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="title-cell">一次铺全过程</td>
+          <td class="hint">拆解事件时选了这个类型，该任务的办理阶段就按这里的顺序整套生成，不用逐步加。</td>
+        </tr>
+        <tr>
+          <td class="title-cell">时限倒排</td>
+          <td class="hint">以任务的下达日与完成时限为区间，按各步「预计天数」的比例切分：事件要求什么时候报，最后一步就落在什么时候。</td>
+        </tr>
+        <tr>
+          <td class="title-cell">时限很紧时</td>
+          <td class="hint">总天数不够分就按比例压缩，保证日期不倒退；时限为空则从下达日按天数顺次累加。</td>
+        </tr>
+        <tr>
+          <td class="title-cell">不重复铺</td>
+          <td class="hint">任务里已有同名阶段会自动跳过，所以重复点「按类型铺阶段」也不会多出一堆重复步骤。</td>
+        </tr>
+        <tr>
+          <td class="title-cell">停用的步骤</td>
+          <td class="hint">停用后套用时直接跳过（例如某类任务暂时不走「领导审批」），已有任务的阶段不受影响。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}系统运维 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>系统运维</h1>
+    <div class="sub">备份、占用统计、档案体检与危险操作。整个系统就是 <code>data</code> 目录 —— <b>拷走它等于拷走全部数据</b></div>
+  </div>
+  <a class="btn" href="/admin">返回后台</a>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="two-col">
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>一键备份</h2>
+        <span class="hint">台账数据库 + 全部档案，打成一个 zip</span>
+      </div>
+      <form method="post" action="/admin/system/backup" class="btn-row">
+        <input type="text" name="note" placeholder="备份备注（选填），例如：上线前存档" style="min-width:280px;">
+        <button class="btn primary small" type="submit">立即备份</button>
+      </form>
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.8;">
+        备份用数据库的一致性快照，不是直接复制文件 —— 不会拷到"写了一半"的库。<br>
+        系统自动只保留最近 <b>{{ keep }}</b> 份备份，多出来的自动清理，防止把磁盘吃满。<br>
+        恢复方法：把 zip 解开，<code>task.db</code> 和 <code>archive\</code> 放回 <code>data\</code> 目录覆盖，重启服务。
+      </div>
+
+      <div class="table-wrap" style="border:none;border-radius:0;margin-top:12px;">
+        <table class="grid">
+          <thead>
+            <tr><th>备份文件</th><th style="width:150px;">时间</th><th style="width:100px;">大小</th><th style="width:130px;">操作</th></tr>
+          </thead>
+          <tbody>
+            {% for b in backups %}
+            <tr>
+              <td class="title-cell"><code>{{ b.name }}</code></td>
+              <td class="nowrap">{{ b.created_at | dt }}</td>
+              <td>{{ b.size_human }}</td>
+              <td class="actions nowrap">
+                <a href="/admin/backup/{{ b.name }}">下载</a>
+                <form method="post" action="/admin/backup/{{ b.name }}/delete" style="display:inline;"
+                      onsubmit="return confirm('确认删除备份 {{ b.name }}？');">
+                  <button class="btn small danger" type="submit">删除</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4"><div class="hint" style="color:var(--text-3);font-size:12px;">还没有备份。建议上线前先做一份。</div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>代码升级</h2>
+        <span class="hint">当前版本 <b>{{ run.version }}</b></span>
+      </div>
+
+      <div class="help" style="font-size:11.5px;color:var(--text-3);line-height:1.8;margin-bottom:10px;">
+        上传新版本的代码 zip，系统校验后才会动手。<b>只换程序文件，不动 data\ 里的台账</b> —— 数据库升级仍按手册手工做。<br>
+        升级前会自动把当前代码打包备份到 <code>data\backups\code\</code>，出问题可一键回滚。<br>
+        <b>升完必须手工重启服务</b>，新代码才会生效。
+      </div>
+
+      <form method="post" action="/admin/system/upgrade/check" enctype="multipart/form-data" class="btn-row">
+        <input type="file" name="file" accept=".zip" required style="min-width:260px;">
+        <button class="btn primary small" type="submit">上传并检查</button>
+      </form>
+
+      <div style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.7;">
+        打包方式：把整个项目目录（含 <code>app\</code>）压成 zip 即可，多一层外壳也没关系。
+        建议在包里放一个 <code>_VERSION.txt</code> 写明版本号，方便核对。
+      </div>
+
+      {% if code_backups %}
+      <div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px;">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:6px;">最近的代码备份 <span class="hint" style="font-weight:400;font-size:11px;">（保留最近 10 份）</span></div>
+        <div class="table-wrap" style="border:none;border-radius:0;">
+          <table class="grid" style="font-size:12px;">
+            <thead><tr><th>备份文件</th><th style="width:140px;">时间</th><th style="width:80px;">大小</th></tr></thead>
+            <tbody>
+              {% for b in code_backups %}
+              <tr>
+                <td><code style="font-size:11.5px;">{{ b.name }}</code></td>
+                <td class="nowrap">{{ b.created_at | dt }}</td>
+                <td>{{ b.size_human }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="help" style="font-size:11px;color:var(--text-3);margin-top:6px;">
+          要回滚到某一份：把该 zip 解压覆盖回项目根目录后重启即可（或在升级确认页点「回滚」）。
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>档案体检</h2>
+        <span class="hint">查"库里有记录但文件丢了"和"文件在但库里没记录"</span>
+      </div>
+      {% if health %}
+      <div style="font-size:13px;line-height:2;margin-bottom:10px;">
+        <div>库内登记文件 <b>{{ health.recorded }}</b> 个　磁盘实有 <b>{{ health.on_disk }}</b> 个　系统目录说明 <b>{{ health.generated }}</b> 个</div>
+        <div>
+          断链（记录在、文件丢）
+          <b style="color:{{ 'var(--danger)' if health.missing_count else 'var(--success)' }};">{{ health.missing_count }}</b> 个
+          　孤儿（文件在、记录没）
+          <b style="color:{{ 'var(--warning)' if health.orphan_count else 'var(--success)' }};">{{ health.orphan_count }}</b> 个
+        </div>
+        <div class="hint" style="font-size:11.5px;color:var(--text-3);">
+          「系统目录说明」是每个档案目录里自动生成的 <code>_事件档案目录.txt</code>、<code>_任务佐证目录.txt</code>，
+          本来就不入库，不会被当成孤儿。
+        </div>
+      </div>
+
+      {% if health.missing %}
+      <div class="card" style="background:var(--danger-bg);border-color:var(--danger-line);margin-bottom:10px;">
+        <div style="font-size:12.5px;line-height:1.9;">
+          <b>断链文件（前 {{ health.missing | length }} 个）</b><br>
+          {% for m in health.missing %}<code>{{ m }}</code><br>{% endfor %}
+          <span class="hint">这些是数据库里登记了、但磁盘上找不到的档案。通常是手工删过 archive 目录造成的，需要从备份里找回。</span>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if health.orphan %}
+      <div class="card" style="background:var(--warning-bg);border-color:var(--warning-line);margin-bottom:10px;">
+        <div style="font-size:12.5px;line-height:1.9;">
+          <b>孤儿文件（前 {{ health.orphan | length }} 个）</b><br>
+          {% for o in health.orphan %}<code>{{ o }}</code><br>{% endfor %}
+          <span class="hint">这些文件在磁盘上，但数据库里没有对应记录，页面上看不到。可以安全清理。</span>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="btn-row">
+        <a class="btn small" href="/admin/system?check=1">重新体检</a>
+        {% if health.orphan_count %}
+        <form method="post" action="/admin/system/clean-orphans" style="display:inline;"
+              onsubmit="return confirm('确认清理 {{ health.orphan_count }} 个孤儿文件？这些文件在系统里没有任何记录。');">
+          <button class="btn small danger" type="submit">清理孤儿文件</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="btn-row">
+        <a class="btn small primary" href="/admin/system?check=1">开始体检</a>
+        <span class="hint" style="font-size:11.5px;">文件多时需要几秒钟</span>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head">
+        <h2 style="color:var(--danger);">危险操作</h2>
+        <span class="hint">先备份，再动手</span>
+      </div>
+
+      <div style="font-size:12.5px;line-height:1.9;color:var(--text-2);">
+        <b>⚠️ 此操作不可撤销。</b>执行前请先在右上角做一份备份。
+      </div>
+
+      <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px;">
+        <div style="font-size:13px;font-weight:500;margin-bottom:4px;">① 清空业务数据</div>
+        <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-bottom:8px;">
+          删掉全部事件、任务、办理记录、佐证材料。<b>科室、人员、字典保留</b>。适用于"演示数据清干净、准备正式启用"。
+        </div>
+        <form method="post" action="/admin/system/wipe" class="btn-row"
+              onsubmit="return confirm('确认清空全部业务数据？此操作不可撤销！');">
+          <input type="text" name="confirm" placeholder="输入「{{ confirm_wipe }}」两个字确认" required style="min-width:150px;">
+          <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+            <input type="checkbox" name="remove_files" value="1" checked style="width:auto;"> 同时删除档案文件
+          </label>
+          <button class="btn small danger" type="submit">清空业务数据</button>
+        </form>
+      </div>
+
+      <div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px;">
+        <div style="font-size:13px;font-weight:500;margin-bottom:4px;">② 恢复出厂演示数据</div>
+        <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-bottom:8px;">
+          清掉<b>全部</b>数据（含科室、人员、字典），重新写入出厂示例台账。等于把系统变回"刚装好"的样子。
+        </div>
+        <form method="post" action="/admin/system/reset-demo" class="btn-row"
+              onsubmit="return confirm('确认恢复出厂演示数据？现有全部数据将被清除，不可撤销！');">
+          <input type="text" name="confirm" placeholder="输入「{{ confirm_reset }}」两个字确认" required style="min-width:150px;">
+          <button class="btn small danger" type="submit">恢复出厂数据</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-head"><h2>存储占用</h2></div>
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid" style="font-size:12.5px;">
+          <thead><tr><th>项目</th><th style="width:82px;">大小</th><th style="width:56px;">文件</th></tr></thead>
+          <tbody>
+            <tr><td>台账数据库</td><td>{{ storage.db_size_human }}</td><td>1</td></tr>
+            <tr><td>档案合计</td><td>{{ storage.archive.size_human }}</td><td>{{ storage.archive.files }}</td></tr>
+            <tr><td>　事件档案</td><td>{{ storage.archive_docs.size_human }}</td><td>{{ storage.archive_docs.files }}</td></tr>
+            <tr><td>　任务佐证</td><td>{{ storage.archive_tasks.size_human }}</td><td>{{ storage.archive_tasks.files }}</td></tr>
+            <tr><td>备份包</td><td>{{ storage.backups.size_human }}</td><td>{{ storage.backups.files }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:12px;font-size:12px;color:var(--text-2);line-height:1.8;">
+        磁盘可用 <b>{{ storage.disk_free_human }}</b> / 共 {{ storage.disk_total_human }}
+        <div style="height:6px;background:var(--surface-2);border-radius:4px;margin-top:6px;overflow:hidden;">
+          <div style="height:100%;width:{{ storage.disk_used_pct }}%;background:{{ 'var(--danger)' if storage.disk_used_pct > 85 else 'var(--info)' }};"></div>
+        </div>
+        <div class="hint" style="font-size:11px;color:var(--text-3);margin-top:4px;">已用 {{ storage.disk_used_pct }}%</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>数据概况</h2></div>
+      <div style="font-size:13px;line-height:2.1;">
+        <div>事件 <b style="float:right">{{ overview.docs }}</b></div>
+        <div>任务 <b style="float:right">{{ overview.tasks }}</b></div>
+        <div>　在办 <b style="float:right">{{ overview.open_tasks }}</b></div>
+        <div>　已归档 <b style="float:right">{{ overview.archived_tasks }}</b></div>
+        <div>周期定义 <b style="float:right">{{ overview.defs }}</b></div>
+        <div>办理记录 <b style="float:right">{{ overview.logs }}</b></div>
+        <div>档案文件 <b style="float:right">{{ overview.doc_files + overview.task_files }}</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>数据在哪</h2></div>
+      <div style="font-size:12px;line-height:1.9;color:var(--text-2);word-break:break-all;">
+        <code>{{ storage.db_path }}</code><br>
+        <code>data\archive\</code> —— 档案原件<br>
+        <code>data\backups\</code> —— 备份包
+      </div>
+      <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">
+        拷走整个 <code>data</code> 目录 = 拷走全部数据，换台机器放回去就能用。
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

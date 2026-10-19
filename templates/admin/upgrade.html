@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}代码升级确认 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>代码升级确认</h1>
+    <div class="sub">包已经上传并检查过了。<b>这一步还没有改动任何文件</b> —— 确认下面的清单没问题再执行</div>
+  </div>
+  <a class="btn" href="/admin/system">取消，返回</a>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger" style="white-space:pre-wrap;">{{ err }}</div>{% endif %}
+
+{% if done %}
+<div class="card" style="border-color:var(--success-line);background:var(--success-bg);">
+  <div class="card-head"><h2 style="color:var(--success);">升级完成</h2></div>
+  <div style="font-size:13px;line-height:1.9;">
+    {{ done }}
+  </div>
+</div>
+{% endif %}
+
+<div class="two-col">
+  <div class="col-main">
+
+    <div class="card">
+      <div class="card-head">
+        <h2>这个包会做什么</h2>
+        <span class="hint">{{ info.zip_name }}　{{ info.zip_size_human }}</span>
+      </div>
+
+      <div style="display:flex;gap:22px;flex-wrap:wrap;font-size:13px;line-height:2;margin-bottom:12px;">
+        <div>当前版本　<b>{{ info.current_version }}</b></div>
+        <div>升级后　<b style="color:{{ 'var(--info)' if info.version and info.version != info.current_version else 'var(--text-2)' }};">{{ info.version or '（包内未标注）' }}</b></div>
+        {% if info.root_prefix %}
+        <div class="hint" style="color:var(--text-3);font-size:11.5px;">包内项目根：<code>{{ info.root_prefix }}</code>（外壳已自动剥掉）</div>
+        {% endif %}
+      </div>
+
+      <table class="grid" style="font-size:12.5px;">
+        <tbody>
+          <tr><td style="width:170px;">新增文件</td><td><b>{{ info.add | length }}</b> 个</td></tr>
+          <tr><td>覆盖文件</td><td><b>{{ info.overwrite | length }}</b> 个</td></tr>
+          <tr><td>删除退役文件</td><td><b style="color:{{ 'var(--danger)' if info.deletes else 'var(--text-2)' }};">{{ info.deletes | length }}</b> 个</td></tr>
+          <tr><td>跳过（受保护）</td><td><b>{{ info.skip_protected | length }}</b> 个<span class="hint">  data\、.env、虚拟环境等，一个都不动</span></td></tr>
+          <tr><td>拒绝（越界）</td><td><b style="color:{{ 'var(--danger)' if info.rejected else 'var(--text-2)' }};">{{ info.rejected | length }}</b> 个</td></tr>
+        </tbody>
+      </table>
+
+      {% if info.warnings %}
+      <div class="card" style="background:var(--warning-bg);border-color:var(--warning-line);margin-top:12px;margin-bottom:0;">
+        <div style="font-size:12.5px;line-height:1.9;">
+          <b>请注意</b><br>
+          {% for w in info.warnings %}- {{ w }}<br>{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>执行前会自动做两件事</h2>
+      </div>
+      <div style="font-size:12.5px;line-height:1.95;">
+        <div><b>① 打包当前代码</b> → <code>data\backups\code\code_时间_版本.zip</code>，保留最近 10 份。</div>
+        <div><b>② 给台账库做快照</b> → <code>data\backups\task_before_upgrade_时间.db</code>（只读快照，不改库）。</div>
+        <div class="hint" style="color:var(--text-3);font-size:11.5px;margin-top:6px;">
+          代码备份失败会<b>中止升级</b>（不能没退路就动手）；台账快照失败只提示，不阻断。
+        </div>
+      </div>
+    </div>
+
+    {% if info.overwrite or info.add %}
+    <div class="card">
+      <div class="card-head">
+        <h2>将被写入的文件</h2>
+        <span class="hint">前 60 个</span>
+      </div>
+      <div style="max-height:260px;overflow:auto;font-size:11.5px;line-height:1.75;font-family:monospace;color:var(--text-2);">
+        {% for f in (info.add + info.overwrite)[:60] %}
+        <div>{{ f }}</div>
+        {% endfor %}
+        {% if (info.add | length) + (info.overwrite | length) > 60 %}
+        <div style="color:var(--text-3);margin-top:4px;">…… 还有 {{ (info.add | length) + (info.overwrite | length) - 60 }} 个未列出</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if info.deletes %}
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head">
+        <h2 style="color:var(--danger);">将被删除的文件</h2>
+        <span class="hint">包内 <code>_DELETE.txt</code> 声明的退役文件</span>
+      </div>
+      <div style="font-size:11.5px;line-height:1.8;font-family:monospace;color:var(--text-2);">
+        {% for f in info.deletes %}<div>{{ f }}</div>{% endfor %}
+      </div>
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">
+        删除前这些文件已经在上面那份代码备份里，回滚能拿回来。
+      </div>
+    </div>
+    {% endif %}
+
+    {% if info.rejected or info.delete_rejected %}
+    <div class="card" style="border-color:var(--warning-line);">
+      <div class="card-head">
+        <h2 style="color:var(--warning);">被拒绝的条目</h2>
+        <span class="hint">不在可升级范围，已跳过</span>
+      </div>
+      <div style="font-size:11.5px;line-height:1.8;font-family:monospace;color:var(--text-2);">
+        {% for f in info.rejected %}<div>写入被拒：{{ f }}</div>{% endfor %}
+        {% for f in info.delete_rejected %}<div>删除被拒：{{ f }}</div>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card" style="border-color:var(--danger-line);">
+      <div class="card-head">
+        <h2 style="color:var(--danger);">确认执行</h2>
+        <span class="hint">不可撤销（但有备份可回滚）</span>
+      </div>
+
+      <form method="post" action="/admin/system/upgrade/{{ token }}/apply" class="btn-row"
+            onsubmit="return confirm('确认用这个包更新代码？执行后需要重启服务才生效。');">
+        <input type="text" name="note" placeholder="升级备注（选填），例如：v0.7.1 修复 xxx" style="min-width:280px;">
+        <input type="text" name="confirm" placeholder="输入「{{ confirm_word }}」确认" required style="min-width:150px;">
+        <button class="btn small danger" type="submit">执行升级</button>
+      </form>
+
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:10px;line-height:1.8;">
+        <b>执行完请立刻手工重启服务</b> —— 当前进程里跑的还是旧代码，不重启等于没升。
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-head"><h2>当前代码状态</h2></div>
+      <div style="font-size:12.5px;line-height:2;">
+        <div>版本 <b style="float:right">{{ run.version }}</b></div>
+        <div>最近改动
+          <b style="float:right;font-size:11.5px;">
+            {% if run.newest_time %}{{ run.newest_time | dt }}{% else %}—{% endif %}
+          </b>
+        </div>
+        {% if run.newest_file %}
+        <div class="hint" style="font-size:11px;color:var(--text-3);word-break:break-all;margin-top:4px;">
+          最近动过：<code>{{ run.newest_file }}</code>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>出问题怎么办</h2></div>
+      <div style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        <b>① 一键回滚</b>：回系统运维页，在代码备份列表里选升级前那份，输入「回滚」即可整套还原。<br>
+        <b>② 手工回滚</b>：停服务 → 解压 <code>data\backups\code\code_*.zip</code> → 覆盖回项目根 → 重启。
+      </div>
+      <form method="post" action="/admin/system/upgrade/rollback" class="btn-row"
+            style="margin-top:10px;" onsubmit="return confirm('确认把代码回滚到所选备份？');">
+        <select name="name" required style="min-width:170px;">
+          <option value="">选择代码备份…</option>
+          {% for b in code_backups %}
+          <option value="{{ b.name }}">{{ b.created_at | dt }}　{{ b.name }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="confirm" placeholder="输入「回滚」" required style="min-width:100px;">
+        <button class="btn small" type="submit">回滚</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>升级不动的东西</h2></div>
+      <div style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        <code>data\</code> 整个目录（task.db、archive、backups）<br>
+        <code>.env</code>（会话密钥与端口）<br>
+        <code>.venv\</code>（Python 环境）<br>
+        <code>.git\</code>、<code>.workbuddy\</code>
+      </div>
+      <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">
+        新版如果改了库结构（加列/加表），需要手工执行迁移 —— 这个工具不管数据库。
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

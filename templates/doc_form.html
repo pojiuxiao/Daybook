@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}登记事件 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>登记事件</h1>
+    <div class="sub">把收到的任务文件登记进来，顺手把原件扫描件一并存档，下一步再拆解成任务项</div>
+  </div>
+  <a class="btn" href="/docs">返回列表</a>
+</div>
+
+<form class="card" method="post" action="/docs/new" enctype="multipart/form-data">
+  <div class="form-grid c2">
+    <div class="field">
+      <label>事件标题 <span style="color:var(--danger)">*</span></label>
+      <input type="text" name="title" required placeholder="例如：关于开展2026年度医保基金使用情况自查自纠工作的通知">
+    </div>
+    <div class="field">
+      <label>文号</label>
+      <input type="text" name="doc_no" placeholder="例如：闽医保〔2026〕38号">
+    </div>
+  </div>
+
+  <div class="form-grid c3">
+    <div class="field">
+      <label>事件单位</label>
+      <input type="text" name="source_org" placeholder="例如：市医疗保障局">
+    </div>
+    <div class="field">
+      <label>收文日期</label>
+      <input type="date" name="received_date" value="{{ today_str }}">
+    </div>
+    <div class="field">
+      <label>要求上报时限</label>
+      <input type="date" name="deadline">
+    </div>
+  </div>
+
+  <div class="form-grid c3">
+    <div class="field">
+      <label>密级</label>
+      <select name="secrecy">
+        {% for o in dict_options('secrecy') %}
+        <option value="{{ o.code }}" {{ 'selected' if o.is_default else '' }}>{{ o.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>紧急程度</label>
+      <select name="urgency">
+        {% for o in dict_options('urgency') %}
+        <option value="{{ o.code }}" {{ 'selected' if o.is_default else '' }}>{{ o.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>督办层级 / 督办人</label>
+      <input type="text" name="supervisor" placeholder="例如：院办督办">
+    </div>
+  </div>
+
+  <div class="field">
+    <label>事件要求摘要</label>
+    <textarea name="summary" placeholder="简述文件要求办什么事、达到什么标准，方便后续拆解任务"></textarea>
+  </div>
+
+  <div class="field">
+    <label>备注</label>
+    <input type="text" name="remark" placeholder="选填">
+  </div>
+
+  <div class="card-head" style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;">
+    <h2>事件原件 / 附件存档</h2>
+    <span class="hint">可以现在就存，也可以先登记、以后在事件详情页补传</span>
+  </div>
+
+  {% include "_file_picker.html" %}
+
+  <div class="btn-row" style="margin-top:16px;">
+    <button class="btn primary" type="submit">保存并去拆解</button>
+    <a class="btn" href="/docs">取消</a>
+    <span class="help" style="margin-left:auto;color:var(--text-3);font-size:12px;">
+      文件会存到 data/archive/docs/ 下，按 年度/事件 分目录；拷走整个目录即可查档
+    </span>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/upload.js"></script>
+{% endblock %}

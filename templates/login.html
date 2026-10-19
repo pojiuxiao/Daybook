@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · {{ APP_NAME }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <style>
+    .login-wrap { max-width: 360px; margin: 12vh auto 0; padding: 28px 26px;
+      background: #fff; border: 1px solid var(--border-2); border-radius: 10px; }
+    .login-wrap h1 { font-size: 18px; margin: 0 0 4px; }
+    .login-wrap .sub { color: var(--text-2); font-size: 12.5px; margin-bottom: 18px; }
+    .login-wrap label { display: block; font-size: 13px; margin: 12px 0 5px; color: var(--text-1); }
+    .login-wrap input { width: 100%; box-sizing: border-box; padding: 9px 10px;
+      border: 1px solid var(--border-2); border-radius: 6px; font-size: 14px; }
+    .login-wrap .btn { width: 100%; margin-top: 18px; justify-content: center; }
+  </style>
+</head>
+<body>
+  <div class="login-wrap">
+    <h1>任务管理系统</h1>
+    <div class="sub">公文督办 · 台账打印 · 请登录后使用</div>
+
+    {% if err %}
+    <div class="flash err">{{ err }}</div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>用户名</label>
+      <input type="text" name="username" autofocus required>
+      <label>密码</label>
+      <input type="password" name="password" required>
+      <button class="btn primary" type="submit">登录</button>
+    </form>
+  </div>
+</body>
+</html>
