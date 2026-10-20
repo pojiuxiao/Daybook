@@ -19,6 +19,14 @@
 {% if created %}
 <div class="flash success">本次补生成 {{ created }} 条任务实例。</div>
 {% endif %}
+{% set msg = request.query_params.get('msg') %}
+{% if msg %}
+<div class="flash success">{{ msg }}</div>
+{% endif %}
+{% set err = request.query_params.get('err') %}
+{% if err %}
+<div class="flash danger">{{ err }}</div>
+{% endif %}
 
 <details class="card" style="padding:0;">
   <summary style="cursor:pointer;padding:16px 18px;font-size:14px;font-weight:600;list-style:none;">
@@ -106,6 +114,12 @@
     </div>
 
     <div class="field">
+      <label>办理阶段模板（选填）</label>
+      <textarea name="phases_tpl" placeholder="每行一个阶段：阶段名｜承办科室｜天数&#10;例如：内容收集｜医务科｜5&#10;汇总上报"></textarea>
+      <div class="help">选填。每期生成的任务会自动铺好这些办理阶段，截止日按天数倒排、末步对齐完成时限</div>
+    </div>
+
+    <div class="field">
       <label>任务内容模板</label>
       <textarea name="content_tpl" placeholder="可用 {period} 代表期次，例如：对 {period} 期间医保结算数据开展自查"></textarea>
     </div>
@@ -135,9 +149,18 @@
       <div class="btn-row">
         <span class="tag {{ 'info' if c.open else 'muted' }}">在办 {{ c.open }}</span>
         <span class="tag {{ 'success' if c.done else 'muted' }}">已办 {{ c.done }}</span>
+        {% if request.state.user and request.state.user.role == 'admin' %}
         <form method="post" action="/defs/{{ d.id }}/toggle">
+          {% if d.active %}
+          <label class="chk" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;margin-right:8px;" title="同时删除该定义已生成、状态非完成/归档的任务（含其阶段、记录、附件与归档文件）">
+            <input type="checkbox" name="del_incomplete" value="1"> 同时删除未完成任务（{{ c.open }} 条在办）
+          </label>
+          {% endif %}
           <button class="btn small" type="submit">{{ '停用' if d.active else '启用' }}</button>
         </form>
+        {% else %}
+        <span class="tag muted" title="只有管理员可以停用 / 启用周期任务定义">仅管理员可操作</span>
+        {% endif %}
       </div>
     </div>
 
@@ -148,6 +171,7 @@
       <div><span class="k">办理期限</span>　{{ d.duration_days }} 天</div>
       <div><span class="k">任务类型</span>　{% if d.task_type %}{{ d.task_type.name }}（每期自动铺 {{ d.task_type.active_steps | length }} 个阶段）{% else %}不套用{% endif %}</div>
       <div><span class="k">交付物</span>　{{ d.deliverable or '—' }}</div>
+      {% if d.phases_tpl %}<div><span class="k">阶段模板</span>　{{ d.phases_tpl.strip().splitlines() | length }} 个阶段</div>{% endif %}
       <div><span class="k">生效区间</span>　{{ d.start_date | d }} 至 {{ d.end_date | d if d.end_date else '长期' }}</div>
       <div><span class="k">跳过期次</span>　{{ d.skip_periods or '无' }}</div>
       <div><span class="k">累计实例</span>　{{ c.total }} 条</div>
@@ -203,6 +227,7 @@
           <div class="field"><label>需跳过的期次</label><input type="text" name="skip_periods" value="{{ d.skip_periods }}"></div>
         </div>
         <div class="field"><label>任务内容模板</label><textarea name="content_tpl">{{ d.content_tpl }}</textarea></div>
+        <div class="field"><label>办理阶段模板（选填，每行：阶段名｜科室｜天数）</label><textarea name="phases_tpl">{{ d.phases_tpl }}</textarea></div>
         <div class="field">
           <label style="display:flex;align-items:center;gap:8px;">
             <input type="checkbox" name="need_supervise" value="1" {{ 'checked' if d.need_supervise else '' }} style="width:auto;"> 需要督办提醒

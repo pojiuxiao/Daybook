@@ -40,7 +40,6 @@
         <th class="num">序号</th>
         <th class="nowrap">文号</th>
         <th>事件标题</th>
-        <th class="nowrap">事件单位</th>
         <th class="nowrap">收文日期</th>
         <th class="nowrap">要求时限</th>
         <th class="nowrap">原件存档</th>
@@ -54,7 +53,6 @@
         <td class="num">{{ loop.index }}</td>
         <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ d.doc_no or '—' }}</td>
         <td class="title-cell"><a href="/docs/{{ d.id }}">{{ d.title }}</a></td>
-        <td class="nowrap">{{ d.source_org or '—' }}</td>
         <td class="nowrap">{{ d.received_date | d }}</td>
         <td class="nowrap">{{ d.deadline | d }}</td>
         <td class="nowrap">
@@ -73,7 +71,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="9" class="empty">还没有登记事件。</td></tr>
+      <tr><td colspan="8" class="empty">还没有登记事件。</td></tr>
       {% endfor %}
     </tbody>
   </table>

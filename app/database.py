@@ -47,7 +47,7 @@ def _ensure_columns() -> None:
         "staffs": {"active": "BOOLEAN NOT NULL DEFAULT 1"},
         # 任务类型（v0.6.0）：任务挂类型、阶段带承办科室
         "tasks": {"type_id": "INTEGER"},
-        "task_defs": {"type_id": "INTEGER"},
+        "task_defs": {"type_id": "INTEGER", "phases_tpl": "TEXT NOT NULL DEFAULT ''"},
         "task_phases": {
             "dept": "VARCHAR(60) NOT NULL DEFAULT ''",
             "result": "TEXT NOT NULL DEFAULT ''",

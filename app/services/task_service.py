@@ -196,6 +196,9 @@ def materialize_due_tasks(db: Session, today: Optional[date] = None) -> list[Tas
             # 周期定义挂了任务类型 → 新一期实例自动铺好整套固定步骤
             if defn.task_type:
                 apply_type_phases(db, task, defn.task_type, operator="系统")
+            # 周期定义自带阶段模板 → 直接铺成办理阶段（重名的跳过，不与类型冲突）
+            if (defn.phases_tpl or "").strip():
+                apply_tpl_phases(db, task, defn.phases_tpl, operator="系统")
             created.append(task)
             existing.add(key)
 
@@ -490,6 +493,90 @@ def apply_type_phases(db: Session, task: Task, ttype, operator: str = "") -> dic
     return {"added": added, "skipped": skipped}
 
 
+def parse_phases_tpl(phases_tpl: str) -> list[dict]:
+    """解析周期定义里的阶段模板。
+
+    每行一条：`阶段名｜承办科室｜天数`，科室与天数可省（也接受半角 |）。
+    `内容收集｜医务科｜5` / `汇总上报` 都合法。空行、注释（# 开头）忽略。
+    """
+    out: list[dict] = []
+    for raw in (phases_tpl or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.replace("｜", "|").split("|")]
+        name = parts[0]
+        if not name:
+            continue
+        dept = parts[1] if len(parts) > 1 else ""
+        days = 1
+        if len(parts) > 2 and parts[2]:
+            try:
+                days = max(1, int(parts[2]))
+            except ValueError:
+                days = 1
+        out.append({"name": name, "dept": dept, "days": days})
+    return out
+
+
+def apply_tpl_phases(db: Session, task: Task, phases_tpl: str, operator: str = "") -> dict:
+    """把周期定义自带的阶段模板铺成这条任务的办理阶段。
+
+    - 截止日按各行天数相对倒排，末步对齐任务完成时限（与类型铺阶段同一套算法）
+    - 重名阶段跳过，不重复铺
+    """
+    items = parse_phases_tpl(phases_tpl)
+    if not items:
+        return {"added": [], "skipped": []}
+    existing = {
+        name
+        for (name,) in db.query(TaskPhase.name).filter(TaskPhase.task_id == task.id).all()
+    }
+    add_items = [it for it in items if it["name"] not in existing]
+    skipped = [it["name"] for it in items if it["name"] in existing]
+
+    issue = task.issue_date or date.today()
+    dates = plan_phase_due_dates(issue, task.due_date, [it["days"] for it in add_items])
+
+    seq = (
+        db.query(func.max(TaskPhase.seq)).filter(TaskPhase.task_id == task.id).scalar() or 0
+    ) + 1
+    added = []
+    for it, d in zip(add_items, dates):
+        db.add(
+            TaskPhase(
+                task_id=task.id,
+                seq=seq,
+                name=it["name"],
+                dept=it["dept"],
+                owner="",
+                due_date=d,
+                deliverable="",
+                status="not_started",
+            )
+        )
+        seq += 1
+        added.append(it["name"])
+
+    if add_items and not task.dept:
+        first = add_items[0]
+        if first["dept"]:
+            task.dept = first["dept"]
+
+    if added:
+        db.add(
+            TaskLog(
+                task_id=task.id,
+                action="phase",
+                content=f"按周期定义的阶段模板铺开 {len(added)} 个阶段：" + "、".join(added),
+                operator=operator or "系统",
+            )
+        )
+        db.commit()
+        sync_task_progress_from_phases(db, task)
+    return {"added": added, "skipped": skipped}
+
+
 def sync_task_progress_from_phases(db: Session, task: Task) -> None:
     """按阶段完成度回写任务进度。"""
     phases = task.phases
@@ -503,6 +590,32 @@ def sync_task_progress_from_phases(db: Session, task: Task) -> None:
             p.status = "doing"
             break
     db.commit()
+
+
+def delete_incomplete_tasks_by_def(db: Session, defn: TaskDef, operator: str = "") -> int:
+    """停用周期定义时，删除该定义已生成且**未完成**的实例（不删 done / archived）。
+
+    - 未完成 = 状态不在 {"done", "archived"}（即台账里还在办的）
+    - 物理删除各任务的归档文件，再用 ORM 级联清掉阶段 / 办理记录 / 附件 / 文件行
+    - 返回删除的条数
+    """
+    from app.services import archive as arch
+
+    done_set = {"done", "archived"}
+    tasks = (
+        db.query(Task)
+        .filter(Task.def_id == defn.id, Task.status.notin_(done_set))
+        .all()
+    )
+    n = 0
+    for t in tasks:
+        for f in list(t.files):  # 物理删除磁盘上的归档文件
+            arch.delete_stored(f)
+        db.delete(t)  # 级联删 phases / logs / attachments / files 行
+        n += 1
+    if n:
+        db.commit()
+    return n
 
 
 # ---------------------------------------------------------------- 台账查询

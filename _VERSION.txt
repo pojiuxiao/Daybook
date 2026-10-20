@@ -1,15 +1,19 @@
-0.8.0
+0.8.1
 # 更新说明（给用系统的人看）
-- 新增「数据还原」：从备份包一键把台账和档案还原回指定时间点，还原前自动留退路
-- 新增「版本信息」卡片：当前版本、发布日期、打包时间、代码更新记录，一页看清
-- 升级入口提示改用 make_release 打标准升级包，版本号自动核对
+- 数据库迁移机制：升级包应用后自动演进表结构（加列/加索引），无需再手工 ALTER；后台「系统运维」新增「数据库迁移」卡片，可查看状态与手动执行
+- 周期任务定义支持「办理阶段模板」：在定义里填「阶段名｜承办科室｜天数」，生成实例时自动铺成办理阶段
+- 周期定义停用改为仅管理员可操作；停用时可选择同时删除未完成任务
+- 后台「代码升级」应用升级包后，数据迁移随升级自动执行
 
 # 技术变更（给维护者看）
-- app/services/restore_service.py  新增：备份包预检与还原
-- app/services/version_service.py  新增：_VERSION.txt 解析与版本一致性自检
-- deploy/make_release.py          新增：一键打标准升级包（自动带版本号与更新说明）
-- deploy/make_release.bat         新增：不带命令行的打包入口
-- app/routers/admin.py            新增：还原 3 条路由 + 版本信息
-- templates/admin/system.html     新增：数据还原卡片、版本信息卡片
-- templates/admin/restore.html     新增：还原确认页
-- app/__init__.py                 版本号 0.7.0 → 0.8.0
+- app/services/db_migrate.py          新增：迁移引擎（_schema_migrations 记录表 + 幂等执行 + 独立事务）
+- app/migrations/m_0001_fk_indexes.py 新增：首个迁移（外键补索引，CREATE INDEX IF NOT EXISTS）
+- app/db_migrate_cli.py               新增：独立进程迁移入口（升级时由 apply_package 调起，保证跑新代码）
+- app/services/upgrade_service.py    改动：apply_package 替换文件后自动跑迁移并入返回结果
+- app/main.py                         改动：lifespan 启动后自动 run_pending
+- app/routers/admin.py                改动：系统页迁移状态卡片 + 手动执行按钮 + 升级结果展示
+- app/models.py / database.py         改动：task_defs 新增 phases_tpl 列（_ensure_columns 幂等补）
+- app/services/task_service.py        新增：apply_tpl_phases 按模板铺阶段
+- app/routers/defs.py                 改动：阶段模板输入 + 停用权限收口（仅管理员）
+- deploy/make_release.py              改动：包内说明更新（数据库迁移自动完成）
+- app/__init__.py                     版本号 0.8.0 → 0.8.1

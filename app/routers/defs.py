@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
 from app.models import Department, Staff, Task, TaskDef
 from app.services import admin_service as adm
@@ -90,6 +92,7 @@ def def_create(
     lead_days: int = Form(5),
     deliverable: str = Form(""),
     content_tpl: str = Form(""),
+    phases_tpl: str = Form(""),
     start_date: str = Form(""),
     end_date: str = Form(""),
     skip_periods: str = Form(""),
@@ -108,6 +111,7 @@ def def_create(
         duration_days=duration_days,
         lead_days=lead_days,
         deliverable=deliverable.strip(),
+        phases_tpl=phases_tpl.strip(),
         content_tpl=content_tpl.strip(),
         start_date=_as_date(start_date) or date.today(),
         end_date=_as_date(end_date),
@@ -137,6 +141,7 @@ def def_update(
     lead_days: int = Form(5),
     deliverable: str = Form(""),
     content_tpl: str = Form(""),
+    phases_tpl: str = Form(""),
     start_date: str = Form(""),
     end_date: str = Form(""),
     skip_periods: str = Form(""),
@@ -161,6 +166,7 @@ def def_update(
         lead_days=lead_days,
         deliverable=deliverable.strip(),
         content_tpl=content_tpl.strip(),
+        phases_tpl=phases_tpl.strip(),
         start_date=_as_date(start_date) or defn.start_date,
         end_date=_as_date(end_date),
         skip_periods=skip_periods.strip(),
@@ -172,12 +178,31 @@ def def_update(
 
 
 @router.post("/{did}/toggle")
-def def_toggle(did: int, db: Session = Depends(get_db)):
+def def_toggle(
+    did: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    del_incomplete: str = Form(""),
+):
+    # 只有管理员可以停用 / 启用周期任务定义
+    u = get_current_user(request, db)
+    if not u or u.role != "admin":
+        return RedirectResponse(
+            "/defs?err=" + quote("只有管理员可以停用 / 启用周期任务定义。"),
+            status_code=303,
+        )
     defn = db.get(TaskDef, did)
-    if defn:
-        defn.active = not defn.active
-        db.commit()
-    return RedirectResponse("/defs", status_code=303)
+    if not defn:
+        return RedirectResponse("/defs", status_code=303)
+    was_active = defn.active
+    defn.active = not defn.active
+    msg = f"定义「{defn.name}」已{'停用' if not defn.active else '启用'}。"
+    # 停用且勾选了"删除未完成任务" → 连带清理已生成未完成的实例
+    if was_active and not defn.active and del_incomplete:
+        n = svc.delete_incomplete_tasks_by_def(db, defn, operator="系统")
+        msg += f" 同时删除未完成任务 {n} 条。"
+    db.commit()
+    return RedirectResponse("/defs?msg=" + quote(msg), status_code=303)
 
 
 @router.post("/materialize")

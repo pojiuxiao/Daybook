@@ -380,7 +380,7 @@ def build_release(
                 "",
                 "【这个包不含什么】",
                 "data\\（台账数据与档案）、.env（会话密钥）、.venv\\（Python 环境）、.git\\、__pycache__\\",
-                "—— 数据库结构如有变化，仍需按部署手册手工迁移。",
+                "—— 数据库结构变化由升级包内的迁移脚本自动完成（应用升级包后自动执行，无需手工 ALTER）。",
             ]
             if notes:
                 note_lines += ["", "【这一版改了什么】"] + [f"{n}" for n in notes]

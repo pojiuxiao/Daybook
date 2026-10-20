@@ -388,6 +388,8 @@ class TaskDef(Base):
     duration_days: Mapped[int] = mapped_column(Integer, default=20)  # 默认办理天数
     lead_days: Mapped[int] = mapped_column(Integer, default=5)  # 提前几天提醒
     deliverable: Mapped[str] = mapped_column(String(300), default="")  # 交付物要求
+    # 办理阶段模板（选填）：每行一条「阶段名｜承办科室｜天数」，生成实例时自动铺成办理阶段
+    phases_tpl: Mapped[str] = mapped_column(Text, default="")
     need_supervise: Mapped[bool] = mapped_column(Boolean, default=True)  # 是否需要督办
     content_tpl: Mapped[str] = mapped_column(Text, default="")  # 任务内容模板
     start_date: Mapped[Optional[date]] = mapped_column(Date)  # 生效开始
