@@ -37,10 +37,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -537,6 +540,42 @@ def db_snapshot_note() -> dict:
         return {"ok": False, "msg": f"台账库快照失败（不影响代码升级）：{e}"}
 
 
+def _run_db_migrate(timeout: int = 120) -> dict:
+    """替换完文件后，用独立进程跑数据库迁移（保证用的是刚换上的新版代码）。
+
+    当前升级进程还是旧模块，import 到的是旧 db_migrate / 旧迁移；用 subprocess 起一个
+    新解释器进程、cwd 切到项目根，它 import 的就是磁盘上刚换上的那份。
+    失败不阻断代码升级（代码已换好），但结果会进 summary 让页面红字提示。
+    """
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "app.db_migrate_cli", "run"],
+            cwd=str(BASE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"applied": [], "skipped": [], "error": f"无法启动迁移进程：{e}", "count": 0}
+
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0:
+        err = out or (proc.stderr or "") or "未知错误"
+        return {
+            "applied": [],
+            "skipped": [],
+            "error": f"迁移进程返回 {proc.returncode}：{err[:500]}",
+            "count": 0,
+        }
+    try:
+        data = json.loads(out)
+        if not isinstance(data, dict):
+            raise ValueError("不是 JSON 对象")
+        return data
+    except Exception as e:  # noqa: BLE001
+        return {"applied": [], "skipped": [], "error": f"迁移输出无法解析：{out[:500]}（{e}）", "count": 0}
+
+
 # ---------------------------------------------------------------- 应用升级
 
 
@@ -623,11 +662,15 @@ def apply_package(zip_path: Path, info: dict, note: str = "") -> dict:
 
     prune_code_backups(keep=10)
 
+    # ---- 6) 数据库迁移（独立进程跑，保证用的是刚换上的新版代码）
+    db_migrate = _run_db_migrate()
+
     return {
         "applied": len(applied),
         "deleted": len(deleted),
         "backup": bak,
         "db_note": db_note,
+        "db_migrate": db_migrate,
         "version_before": info.get("current_version") or current_version(),
         "version_after": info.get("version") or "",
         "applied_files": applied[:40],

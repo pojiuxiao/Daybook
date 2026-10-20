@@ -592,6 +592,8 @@ def system(
     err: str = "",
     check: str = "",
 ):
+    from app.services import db_migrate as dbmig
+
     return templates.TemplateResponse(
         request,
         "admin/system.html",
@@ -607,10 +609,49 @@ def system(
             "run": upg.running_code_info(),
             "code_backups": upg.list_code_backups(limit=5),
             "verinfo": ver.version_info(),
+            "dbmigrate": dbmig.status(),
             "free_space": rst.free_space_human(),
             "ok": ok,
             "err": err,
         },
+    )
+
+
+@router.post("/system/db-migrate/run", dependencies=[Depends(require_perm("system"))])
+def system_db_migrate_run():
+    """手动执行数据库迁移：代码没变、但想补跑迁移，或自动迁移失败时兜底。"""
+    import json
+    import subprocess
+    import sys
+
+    from app.config import BASE_DIR
+
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "app.db_migrate_cli", "run"],
+            cwd=str(BASE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except Exception as e:  # noqa: BLE001
+        return _back("/admin/system", err=f"无法启动迁移进程：{e}")
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0:
+        err = out or (proc.stderr or "") or "未知错误"
+        return _back("/admin/system", err=f"迁移失败：{err[:300]}")
+    try:
+        data = json.loads(out)
+    except Exception:
+        return _back("/admin/system", err=f"迁移输出无法解析：{out[:200]}")
+    if data.get("error"):
+        return _back("/admin/system", err=f"迁移未全部完成：{data['error'][:300]}")
+    n = data.get("count", 0)
+    if n == 0:
+        return _back("/admin/system", ok="没有待执行的数据库迁移，库结构已是最新。")
+    return _back(
+        "/admin/system",
+        ok=f"已执行 {n} 条数据库迁移：{', '.join(data.get('applied', []))}。请重启服务使新结构生效。",
     )
 
 
@@ -741,6 +782,13 @@ def system_upgrade_apply(
     ]
     if result["deleted"]:
         bits.append(f"删除 {result['deleted']} 个退役文件")
+    dm = result.get("db_migrate") or {}
+    if dm.get("error"):
+        bits.append(f"⚠ 数据库迁移未成功：{dm['error'][:200]}")
+    elif dm.get("count"):
+        bits.append(f"数据库迁移执行 {dm['count']} 条：{', '.join(dm.get('applied', []))}")
+    else:
+        bits.append("数据库迁移：无需变更")
     bits.append(f"升级前已自动备份到 data\\backups\\code\\{result['backup']['name']}")
     bits.append("⚠ 请立刻重启服务，新代码才会生效")
     return _back("/admin/system", ok="；".join(bits) + "。")

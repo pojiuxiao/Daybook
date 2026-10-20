@@ -17,11 +17,29 @@
 
 <div class="two-col">
   <div class="col-main">
+    <style>
+      .tabbar { display:flex; gap:2px; border-bottom:1px solid var(--border); margin-bottom:14px; }
+      .tabbar button {
+        border:none; background:transparent; cursor:pointer;
+        font-size:13px; font-weight:500; color:var(--text-3);
+        padding:8px 14px; border-bottom:2px solid transparent; margin-bottom:-1px;
+      }
+      .tabbar button:hover { color:var(--text-1); }
+      .tabbar button.active { color:var(--primary); border-bottom-color:var(--primary); }
+      .tabbar button.active.danger-tab { color:var(--danger); border-bottom-color:var(--danger); }
+    </style>
     <div class="card">
       <div class="card-head">
-        <h2>一键备份</h2>
+        <h2>备份与还原</h2>
         <span class="hint">台账数据库 + 全部档案，打成一个 zip</span>
       </div>
+
+      <div class="tabbar" role="tablist">
+        <button type="button" id="tab-backup" class="active" onclick="switchTab('backup')">一键备份</button>
+        <button type="button" id="tab-restore" class="danger-tab" onclick="switchTab('restore')">数据还原</button>
+      </div>
+
+      <div id="panel-backup" role="tabpanel">
       <form method="post" action="/admin/system/backup" class="btn-row">
         <input type="text" name="note" placeholder="备份备注（选填），例如：上线前存档" style="min-width:280px;">
         <button class="btn primary small" type="submit">立即备份</button>
@@ -58,15 +76,11 @@
           </tbody>
         </table>
       </div>
-    </div>
-
-    <div class="card" style="border-color:var(--danger-line);">
-      <div class="card-head">
-        <h2 style="color:var(--danger);">数据还原</h2>
-        <span class="hint">把台账和档案退回某个备份的时间点</span>
       </div>
 
+      <div id="panel-restore" role="tabpanel" style="display:none;">
       <div class="help" style="font-size:11.5px;color:var(--text-3);line-height:1.8;margin-bottom:10px;">
+        把台账和档案退回某个备份的时间点。<br>
         <b>⚠ 这是最重的操作</b>：会覆盖掉现在的全部台账数据与档案原件。<br>
         还原前系统会<b>自动给当前数据再存一份备份</b>并保留（不会被自动清理），还原错了能退回来。<br>
         还原<b>只动 data\ 里的数据</b>，程序文件与版本都不变；<b>执行完必须手工重启服务</b>。
@@ -75,15 +89,30 @@
       <form method="post" action="/admin/system/restore/check" enctype="multipart/form-data" class="btn-row">
         <input type="file" name="file" accept=".zip" required style="min-width:230px;">
         <button class="btn small danger" type="submit">上传备份包并检查</button>
-        <span class="hint" style="font-size:11.5px;">或者直接用上面表格里的「还原」按钮</span>
+        <span class="hint" style="font-size:11.5px;">或在「一键备份」标签的表格里直接点「还原」</span>
       </form>
 
       <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.8;">
-        这里要传的是<b>数据备份</b> zip（上面「一键备份」生成的那种，含 <code>task.db</code> 与 <code>archive\</code>），
+        这里要传的是<b>数据备份</b> zip（「一键备份」标签里生成的那种，含 <code>task.db</code> 与 <code>archive\</code>），
         不是代码升级包。<br>
         磁盘当前可用 <b>{{ free_space }}</b>。还原前请先想清楚：这个数据是不是真的坏了？手工改回来往往比还原更稳妥。
       </div>
+      </div>
     </div>
+
+    <script>
+      function switchTab(name) {
+        var isBackup = name === 'backup';
+        document.getElementById('tab-backup').classList.toggle('active', isBackup);
+        document.getElementById('tab-restore').classList.toggle('active', !isBackup);
+        document.getElementById('panel-backup').style.display = isBackup ? '' : 'none';
+        document.getElementById('panel-restore').style.display = isBackup ? 'none' : '';
+        if (location.hash !== (isBackup ? '' : '#restore')) {
+          history.replaceState(null, '', isBackup ? location.pathname : '#restore');
+        }
+      }
+      if (location.hash === '#restore') switchTab('restore');
+    </script>
 
     <div class="card">
       <div class="card-head">
@@ -92,7 +121,7 @@
       </div>
 
       <div class="help" style="font-size:11.5px;color:var(--text-3);line-height:1.8;margin-bottom:10px;">
-        上传新版本的代码 zip，系统校验后才会动手。<b>只换程序文件，不动 data\ 里的台账</b> —— 数据库升级仍按手册手工做。<br>
+        上传新版本的代码 zip，系统校验后才会动手。<b>只换程序文件，不动 data\ 里的台账</b> —— 数据库升级由内置迁移机制自动完成（升级后自动按 <code>app/migrations/</code> 下的迁移脚本演进库结构）。<br>
         升级前会自动把当前代码打包备份到 <code>data\backups\code\</code>，出问题可一键回滚。<br>
         <b>升完必须手工重启服务</b>，新代码才会生效。
       </div>
@@ -277,6 +306,45 @@
 
       <div class="help" style="font-size:11px;color:var(--text-3);margin-top:10px;line-height:1.7;">
         完整更新记录见项目里的 <code>collab/CHANGELOG.md</code>；版本号以 <code>_VERSION.txt</code> 为准。
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>数据库迁移</h2>
+        <span class="hint">schema 演进自动执行</span>
+      </div>
+      <div style="font-size:13px;line-height:2;">
+        <div>当前 schema 版本
+          <b style="float:right;">{{ dbmigrate.latest_version }}</b>
+        </div>
+        <div>已执行 / 共
+          <b style="float:right;">{{ dbmigrate.applied }} / {{ dbmigrate.total }}</b>
+        </div>
+        {% if dbmigrate.pending_count %}
+        <div style="color:var(--warning);">待执行
+          <b style="float:right;">{{ dbmigrate.pending_count }} 条</b>
+        </div>
+        {% else %}
+        <div style="color:var(--success);">待执行 <b style="float:right;">0 条</b></div>
+        {% endif %}
+      </div>
+      {% if dbmigrate.records %}
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;">
+        <div style="font-size:11.5px;color:var(--text-3);margin-bottom:4px;">最近执行</div>
+        {% for r in dbmigrate.records[-3:] %}
+        <div style="font-size:11.5px;line-height:1.7;color:var(--text-2);">
+          <code>{{ r.name }}</code> <span style="color:var(--text-3);">{{ r.applied_at }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <form method="post" action="/admin/system/db-migrate/run" class="btn-row" style="margin-top:10px;"
+            onsubmit="return confirm('确认执行数据库迁移？一般为库结构演进加索引/加列，不影响业务数据。');">
+        <button class="btn small primary" type="submit">执行迁移</button>
+      </form>
+      <div class="help" style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.7;">
+        升级代码后会自动跑；这里用于手动补跑。迁移脚本在 <code>app/migrations/</code>。
       </div>
     </div>
 

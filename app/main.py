@@ -28,6 +28,18 @@ async def lifespan(app: FastAPI):
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
     init_db()
+    # 启动时自动跑数据库迁移：在 init_db（建表兜底）之后演进 schema + 记录版本。
+    # 不阻塞启动；失败仅打印提示，由后台「数据库迁移」卡片展示待执行项。
+    try:
+        from app.services import db_migrate
+
+        res = db_migrate.run_pending()
+        if res.get("error"):
+            print(f"[db_migrate] 自动迁移有失败：{res['error']}")
+        elif res["applied"]:
+            print(f"[db_migrate] 已自动执行迁移：{', '.join(res['applied'])}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[db_migrate] 自动迁移未执行：{e}")
     yield
 
 
