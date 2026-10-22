@@ -399,8 +399,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/split.js"></script>
-<script src="/static/js/upload.js"></script>
+<script src="{{ asset_url('js/split.js') }}"></script>
+<script src="{{ asset_url('js/upload.js') }}"></script>
 <script>
   // 任务项修改弹窗：点「修改」打开，取消/背板点击关闭
   document.querySelectorAll("[data-edit]").forEach(function (btn) {

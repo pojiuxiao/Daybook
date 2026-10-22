@@ -32,6 +32,22 @@ STATIC_DIR = BASE_DIR / "static"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
+def asset_url(path: str) -> str:
+    """静态资源 URL，带文件 mtime 版本号。
+
+    为什么需要：/static/css/app.css 这种固定 URL 在升级换文件后，
+    浏览器（或中间代理）可能继续用旧缓存副本，表现为「模板新了、样式还是旧的」
+    —— 图例色块不出来、标题底色不出来。带上 mtime 后 URL 随文件变化，
+    浏览器必然重新拉取。文件不存在时回退 0，不影响页面渲染。
+    """
+    clean = path.lstrip("/")
+    try:
+        ver = int((STATIC_DIR / clean).stat().st_mtime)
+    except OSError:
+        ver = 0
+    return f"/static/{clean}?v={ver}"
+
+
 # ---------------------------------------------------------------- 过滤器
 
 
@@ -127,6 +143,7 @@ def dict_options(kind: str) -> list[dict]:
 templates.env.globals.update(
     nav_counts=nav_counts,
     dict_options=dict_options,
+    asset_url=asset_url,
     APP_NAME=APP_NAME,
     APP_VERSION=__version__,
     STATUS_LABELS=STATUS_LABELS,
