@@ -11,9 +11,11 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import MAX_FILES_PER_BATCH, MAX_UPLOAD_MB
+from app.auth import get_current_user
 from app.database import get_db
 from app.qparams import qint
 from app.models import (
+    IMPORTANCE_LEVELS,
     Department,
     DocFile,
     IncomingDoc,
@@ -21,6 +23,7 @@ from app.models import (
     Task,
     TaskLog,
     TaskPhase,
+    User,
 )
 from app.services import admin_service as adm
 from app.services import archive
@@ -155,6 +158,7 @@ def doc_new(request: Request):
 
 @router.post("/new")
 async def doc_create(
+    request: Request,
     title: str = Form(...),
     doc_no: str = Form(""),
     source_org: str = Form(""),
@@ -162,6 +166,7 @@ async def doc_create(
     deadline: str = Form(""),
     secrecy: str = Form("内部"),
     urgency: str = Form("普通"),
+    importance: str = Form("一般"),
     supervisor: str = Form(""),
     summary: str = Form(""),
     remark: str = Form(""),
@@ -169,6 +174,7 @@ async def doc_create(
     category: str = Form("original"),
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     doc = IncomingDoc(
         title=title.strip(),
@@ -178,9 +184,11 @@ async def doc_create(
         deadline=_as_date(deadline),
         secrecy=secrecy.strip() or "内部",
         urgency=urgency.strip() or "普通",
+        importance=(importance.strip() if importance.strip() in IMPORTANCE_LEVELS else "一般"),
         supervisor=supervisor.strip(),
         summary=summary.strip(),
         remark=remark.strip(),
+        created_by=(user.username if user else ""),
     )
     db.add(doc)
     db.commit()
@@ -211,6 +219,7 @@ def doc_detail(
     request: Request,
     doc_id: int,
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
     up_ok: int = 0,
     up_err: str = "",
     up_note: str = "",
@@ -277,7 +286,81 @@ def doc_detail(
             "up_note": up_note,
             "err": err,
             "msg": msg,
+            # 事件内容只有登记者本人（或管理员）能改
+            "can_edit_doc": _can_edit_doc(doc, user),
+            "creator_name": _creator_name(db, doc.created_by),
         },
+    )
+
+
+# ---------------------------------------------------------------- 事件内容修改（仅登记者本人 / 管理员）
+
+
+def _can_edit_doc(doc: IncomingDoc, user) -> bool:
+    """登记人本人可改；管理员可改全部。老事件没有登记者记录，只有管理员能改。"""
+    if user is None:
+        return False
+    if user.role == "admin":
+        return True
+    return bool(doc.created_by) and doc.created_by == user.username
+
+
+def _creator_name(db: Session, username: str) -> str:
+    """登记者显示名：优先显示姓名，查不到就原样显示用户名。"""
+    if not username:
+        return ""
+    u = db.query(User).filter_by(username=username).first()
+    return (u.display_name or u.username) if u else username
+
+
+@router.post("/{doc_id}/edit")
+async def doc_edit(
+    doc_id: int,
+    title: str = Form(...),
+    doc_no: str = Form(""),
+    source_org: str = Form(""),
+    received_date: str = Form(""),
+    deadline: str = Form(""),
+    secrecy: str = Form("内部"),
+    urgency: str = Form("普通"),
+    importance: str = Form("一般"),
+    supervisor: str = Form(""),
+    summary: str = Form(""),
+    remark: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """修改事件本身的信息。只改事件，不回溯改已拆出的任务。"""
+    doc = db.get(IncomingDoc, doc_id)
+    if not doc:
+        return RedirectResponse("/docs", status_code=303)
+
+    if not _can_edit_doc(doc, user):
+        return RedirectResponse(
+            f"/docs/{doc_id}?err=" + quote("只有登记人本人（或管理员）可以修改事件内容。"),
+            status_code=303,
+        )
+
+    if not title.strip():
+        return RedirectResponse(
+            f"/docs/{doc_id}?err=" + quote("事件标题不能为空。"), status_code=303
+        )
+
+    doc.title = title.strip()
+    doc.doc_no = doc_no.strip()
+    doc.source_org = source_org.strip()
+    doc.received_date = _as_date(received_date) or doc.received_date
+    doc.deadline = _as_date(deadline)
+    doc.secrecy = secrecy.strip() or "内部"
+    doc.urgency = urgency.strip() or "普通"
+    doc.importance = importance.strip() if importance.strip() in IMPORTANCE_LEVELS else "一般"
+    doc.supervisor = supervisor.strip()
+    doc.summary = summary.strip()
+    doc.remark = remark.strip()
+    db.commit()
+
+    return RedirectResponse(
+        f"/docs/{doc_id}?msg=" + quote("事件内容已保存。"), status_code=303
     )
 
 

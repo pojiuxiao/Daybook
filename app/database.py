@@ -52,6 +52,12 @@ def _ensure_columns() -> None:
             "dept": "VARCHAR(60) NOT NULL DEFAULT ''",
             "result": "TEXT NOT NULL DEFAULT ''",
         },
+        # 事件重要程度（2026-10-22）：一般/重要/紧急，台账标题底色区分
+        # 事件登记者（2026-10-22）：只有本人可修改事件内容
+        "incoming_docs": {
+            "importance": "VARCHAR(20) NOT NULL DEFAULT '一般'",
+            "created_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+        },
     }
     with engine.begin() as conn:
         for table, cols in wanted.items():

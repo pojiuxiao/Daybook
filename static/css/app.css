@@ -193,6 +193,37 @@ table.grid td {
 table.grid tbody tr:last-child td { border-bottom: none; }
 table.grid tbody tr:hover { background: #FBFAF7; }
 table.grid td.title-cell { font-weight: 500; }
+/* 事件重要程度：标题底色（重要=黄，紧急=红）；事件拆出的任务沿用同一底色 */
+table.grid td.title-cell.imp-important { background: var(--warning-bg); }
+table.grid td.title-cell.imp-urgent { background: var(--danger-bg); }
+
+/* 台账图例条：密级 / 紧急程度 / 重要程度 三组色标 */
+.level-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: -4px 0 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.level-legend .lg-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.level-legend .lg-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.level-legend .lg-item i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+/* 重要程度是"底色"，用方快区分于圆点 */
+.level-legend .lg-item i.sq {
+  border-radius: 2px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid rgba(0, 0, 0, .12);
+}
+.level-legend .lg-note { color: var(--text-3); opacity: .75; }
+.level-legend .lg-sep { width: 1px; height: 14px; background: var(--border); }
 table.grid td.actions { white-space: nowrap; color: var(--text-3); }
 table.grid td.actions a { margin-right: 10px; }
 table.grid td.actions a:last-child { margin-right: 0; }
@@ -526,6 +557,11 @@ details.inline-edit summary::-webkit-details-marker { display: none; }
   margin-top: 5px;
   line-height: 1.7;
 }
+/* 紧凑版：任务详情佐证材料等小空间场景 */
+.upload-zone.compact { padding: 12px 10px; }
+.upload-zone.compact .uz-icon { display: none; }
+.upload-zone.compact .uz-title { font-size: 12.5px; }
+.upload-zone.compact .uz-hint { margin-top: 3px; font-size: 11px; }
 
 .pick-list { margin-top: 10px; }
 .pick-item {

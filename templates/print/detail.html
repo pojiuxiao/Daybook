@@ -176,10 +176,6 @@
   <div class="sec-title">任务内容</div>
   <div class="sec-body">{{ task.content or '（未填写）' }}</div>
 
-  <div class="sec-title">交付物与验收标准</div>
-  <div class="sec-body">交付物：{{ task.deliverable or '（未填写）' }}
-验收标准：{{ task.standard or '（未填写）' }}</div>
-
   {% if phases %}
   <div class="sec-title">办理阶段</div>
   <table class="mini">
@@ -202,13 +198,9 @@
   </table>
   {% endif %}
 
-  <div class="sec-title">办理过程</div>
-  <div class="sec-body">
-{%- for log in logs | reverse %}
-{{ log.created_at | md }}　{{ log.action_label }}　{{ log.content }}{% if log.operator %}（{{ log.operator }}）{% endif %}
-
-{%- endfor %}
-  </div>
+  <div class="sec-title">交付物与验收标准</div>
+  <div class="sec-body">交付物：{{ task.deliverable or '（未填写）' }}
+验收标准：{{ task.standard or '（未填写）' }}</div>
 
   <div class="sec-title">佐证材料</div>
   {% if attachments %}

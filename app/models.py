@@ -64,6 +64,32 @@ STATUS_TONE = {
 
 PRIORITY_LABELS = {"high": "高", "mid": "中", "low": "低"}
 
+# 事件重要程度：固定三档，台账里用标题底色区分；由事件拆出的任务继承同一底色
+IMPORTANCE_LEVELS = ("一般", "重要", "紧急")
+IMPORTANCE_TONE = {"重要": "imp-important", "紧急": "imp-urgent"}
+
+# 台账图例配色：图例圆点与表格里的色标共用这一套（改这里，两处一起变）
+# 密级/紧急程度的值来自字典表，字典里新增的档位取不到色时回退灰色
+SECRECY_COLORS = {
+    "公开": "#3B6D11",  # 绿
+    "内部": "#185FA5",  # 蓝
+    "秘密": "#e0a020",  # 橙
+    "机密": "#d9534f",  # 红
+    "绝密": "#A32D2D",  # 深红
+}
+URGENCY_COLORS = {"普通": "#c9c4ba", "加急": "#e0a020", "特急": "#d9534f"}
+IMPORTANCE_COLORS = {"一般": "#c9c4ba", "重要": "#e0a020", "紧急": "#d9534f"}
+LEVEL_COLOR_FALLBACK = "#c9c4ba"
+
+# 密级用「序号格底色」表达：浅色底（与图例里的方块一致），深色留给圆点
+SECRECY_BG_COLORS = {
+    "公开": "#EAF3DE",  # 浅绿
+    "内部": "#E6F1FB",  # 浅蓝
+    "秘密": "#FAEEDA",  # 浅橙
+    "机密": "#FCEBEB",  # 浅红
+    "绝密": "#F6DADA",  # 稍深红
+}
+
 PERIOD_LABELS = {
     "none": "不重复",
     "day": "每日",
@@ -271,9 +297,12 @@ class IncomingDoc(Base):
     deadline: Mapped[Optional[date]] = mapped_column(Date)  # 要求上报时限
     secrecy: Mapped[str] = mapped_column(String(20), default="内部")  # 密级
     urgency: Mapped[str] = mapped_column(String(20), default="普通")  # 紧急程度
+    importance: Mapped[str] = mapped_column(String(20), default="一般")  # 重要程度（一般/重要/紧急）
     supervisor: Mapped[str] = mapped_column(String(80), default="")  # 督办层级 / 督办人
     summary: Mapped[str] = mapped_column(Text, default="")  # 事件要求摘要
     remark: Mapped[str] = mapped_column(Text, default="")
+    # 登记者（用户名）：只有登记人本人（或管理员）可以修改事件内容
+    created_by: Mapped[str] = mapped_column(String(40), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -285,6 +314,16 @@ class IncomingDoc(Base):
     @property
     def task_count(self) -> int:
         return len(self.tasks)
+
+    @property
+    def importance_tone(self) -> str:
+        """事件标题底色用的 CSS 类：一般=无色，重要=黄，紧急=红。"""
+        return IMPORTANCE_TONE.get(self.importance or "", "")
+
+    @property
+    def secrecy_bg(self) -> str:
+        """密级底色（序号格用）：公开浅绿 / 内部浅蓝 / 秘密浅橙 / 机密浅红。"""
+        return SECRECY_BG_COLORS.get(self.secrecy or "", "")
 
     @property
     def file_count(self) -> int:
@@ -473,6 +512,21 @@ class Task(Base):
     @property
     def priority_label(self) -> str:
         return PRIORITY_LABELS.get(self.priority, self.priority)
+
+    @property
+    def importance(self) -> str:
+        """继承所属事件的重要程度（事件登记时选的）；没有挂事件的周期任务为空。"""
+        return (self.doc.importance or "") if self.doc else ""
+
+    @property
+    def importance_tone(self) -> str:
+        """任务标题底色：与所属事件保持同一种颜色。"""
+        return IMPORTANCE_TONE.get(self.importance, "")
+
+    @property
+    def secrecy_bg(self) -> str:
+        """序号格底色：与所属事件同一密级颜色；没挂事件的为空。"""
+        return (self.doc.secrecy_bg or "") if self.doc else ""
 
     @property
     def relation_label(self) -> str:

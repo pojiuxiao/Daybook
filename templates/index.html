@@ -87,6 +87,31 @@
   <a class="btn" href="/">重置</a>
 </form>
 
+<div class="level-legend">
+  <span class="lg-group">
+    <span class="lg-title">密级：</span>
+    {% for o in dict_options('secrecy') %}
+    <span class="lg-item"><i class="sq" style="background:{{ SECRECY_BG_COLORS.get(o.label, '#ffffff') }};"></i>{{ o.label }}</span>
+    {% endfor %}
+    <span class="lg-note">（序号底色）</span>
+  </span>
+  <span class="lg-sep"></span>
+  <span class="lg-group">
+    <span class="lg-title">紧急程度：</span>
+    {% for o in dict_options('urgency') %}
+    <span class="lg-item"><i style="background:{{ URGENCY_COLORS.get(o.label, LEVEL_COLOR_FALLBACK) }};"></i>{{ o.label }}</span>
+    {% endfor %}
+  </span>
+  <span class="lg-sep"></span>
+  <span class="lg-group">
+    <span class="lg-title">重要程度：</span>
+    {% for label in IMPORTANCE_LEVELS %}
+    <span class="lg-item"><i class="sq" style="background:{{ IMPORTANCE_COLORS.get(label, LEVEL_COLOR_FALLBACK) }};"></i>{{ label }}</span>
+    {% endfor %}
+    <span class="lg-note">（任务标题底色）</span>
+  </span>
+</div>
+
 <div class="table-wrap">
   <table class="grid">
     <thead>
@@ -105,9 +130,12 @@
     <tbody>
       {% for t in tasks %}
       <tr>
-        <td class="num">{{ loop.index }}</td>
+        <td class="num"{% if t.secrecy_bg %} style="background:{{ t.secrecy_bg }};"{% endif %}>
+          {% set _u = t.urgency or '普通' %}
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;margin-right:6px;background:{{ URGENCY_COLORS.get(_u, LEVEL_COLOR_FALLBACK) }};"></span>{{ loop.index }}
+        </td>
         <td class="nowrap" style="color:var(--text-3);font-size:12px;">{{ t.code }}</td>
-        <td class="title-cell">
+        <td class="title-cell {{ t.importance_tone }}">
           <a href="/tasks/{{ t.id }}">{{ t.title }}</a>
           {% if t.period_label %}<span class="tag-line">· {{ t.period_label }} 期</span>{% endif %}
           {% if t.relation == 'rectify' %}<span class="tag warning">整改</span>{% endif %}

@@ -237,9 +237,11 @@ def test_routes() -> None:
     task_now = Q(lambda s: s.get(Task, tid))
     check("进度按阶段回算（1/2 = 50%）", task_now.progress == 50, task_now.progress)
 
-    # 空结果也允许（结果选填的路径：状态切换）
+    # 不填结果直接提交 → 默认记「已提交」（结果选填）
     r = client.post(f"/tasks/{tid}/phase/{p2.id}", data={"status": "done", "result": ""}, follow_redirects=False)
     check("不填结果也能标记完成 → 303", r.status_code == 303, r.status_code)
+    row_def = Q(lambda s: s.get(TaskPhase, p2.id))
+    check("空结果默认记「已完成」", row_def.result == "已完成", row_def.result)
 
     # 转回未开始 → 结果清空
     r = client.post(f"/tasks/{tid}/phase/{p2.id}", data={"status": "not_started", "result": "不该保留"}, follow_redirects=False)

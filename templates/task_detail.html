@@ -257,8 +257,8 @@
           <span class="hint">完成后进度按阶段自动回算</span>
         </div>
         <div class="field">
-          <label>办理结果 <span style="color:var(--danger)">*</span></label>
-          <textarea name="result" rows="3" required
+          <label>办理结果 <span class="hint" style="font-weight:400;">选填，不填默认记「已完成」</span></label>
+          <textarea name="result" rows="3"
                     placeholder="这一步实际办成了什么，例如：测算表已出，科室会签意见 3 条（会打印在办理详情单里）"></textarea>
           {% if p.deliverable %}<div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:4px;">交付物要求：{{ p.deliverable }}</div>{% endif %}
         </div>
@@ -497,7 +497,12 @@
         {% for f in a.files %}
         <div class="row" style="align-items:center;gap:8px;padding:3px 0 3px 10px;">
           <span class="tag muted" style="font-size:10px;">{{ f.kind_label }}</span>
+          {% if f.is_previewable %}
+          <a style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;"
+             href="/tasks/{{ task.id }}/files/{{ f.id }}?mode=inline" target="_blank" title="点击预览">{{ f.name }}</a>
+          {% else %}
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;">{{ f.name }}</span>
+          {% endif %}
           <span style="color:var(--text-3);font-size:12px;">{{ f.size_human }}</span>
           {% if f.is_previewable %}<a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}?mode=inline" target="_blank">预览</a>{% endif %}
           <a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}">下载</a>
@@ -511,10 +516,18 @@
         {% endfor %}
 
         {% if task.status != 'archived' %}
-        <form method="post" action="/tasks/{{ task.id }}/files" enctype="multipart/form-data" style="margin-top:6px;">
+        <form method="post" action="/tasks/{{ task.id }}/files" enctype="multipart/form-data" style="margin-top:8px;">
           <input type="hidden" name="attachment_id" value="{{ a.id }}">
-          <div class="row" style="align-items:center;gap:8px;">
-            <input type="file" name="files" multiple style="flex:1;min-width:0;font-size:12px;">
+          <div class="upload-zone compact">
+            <input type="file" name="files" multiple
+                   accept=".pdf,.ofd,.doc,.docx,.wps,.rtf,.txt,.md,.xls,.xlsx,.et,.csv,.tsv,.ppt,.pptx,.dps,.jpg,.jpeg,.png,.gif,.bmp,.webp,.tif,.tiff,.heic,.zip,.rar,.7z,.xml,.json">
+            <div class="uz-inner">
+              <div class="uz-title">把佐证文件拖到这里，或 <span class="uz-link">点选文件</span></div>
+              <div class="uz-hint">单个不超过 {{ max_upload_mb }}MB，一次最多 {{ max_files }} 个</div>
+            </div>
+          </div>
+          <div class="pick-list"></div>
+          <div class="row" style="align-items:center;gap:8px;margin-top:6px;">
             <input type="text" name="uploader" placeholder="提交人" style="width:96px;font-size:12px;">
             <button class="btn small primary" type="submit">上传附件</button>
           </div>
@@ -533,8 +546,14 @@
         {% for f in loose %}
         <div class="row" style="align-items:center;gap:8px;padding:3px 0 3px 10px;">
           <span class="tag muted" style="font-size:10px;">{{ f.kind_label }}</span>
+          {% if f.is_previewable %}
+          <a style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;"
+             href="/tasks/{{ task.id }}/files/{{ f.id }}?mode=inline" target="_blank" title="点击预览">{{ f.name }}</a>
+          {% else %}
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;">{{ f.name }}</span>
+          {% endif %}
           <span style="color:var(--text-3);font-size:12px;">{{ f.size_human }}</span>
+          {% if f.is_previewable %}<a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}?mode=inline" target="_blank">预览</a>{% endif %}
           <a class="btn small" href="/tasks/{{ task.id }}/files/{{ f.id }}">下载</a>
           {% if task.status != 'archived' %}
           <form method="post" action="/tasks/{{ task.id }}/files/{{ f.id }}/delete"
@@ -551,10 +570,18 @@
       <details style="margin-top:10px;">
         <summary style="cursor:pointer;font-size:13px;color:var(--text-2);">其他佐证 / 新增材料项</summary>
         <form method="post" action="/tasks/{{ task.id }}/files" enctype="multipart/form-data" style="margin-top:8px;">
-          <div class="row" style="align-items:center;gap:8px;">
-            <input type="file" name="files" multiple style="flex:1;min-width:0;font-size:12px;">
+          <div class="upload-zone compact">
+            <input type="file" name="files" multiple
+                   accept=".pdf,.ofd,.doc,.docx,.wps,.rtf,.txt,.md,.xls,.xlsx,.et,.csv,.tsv,.ppt,.pptx,.dps,.jpg,.jpeg,.png,.gif,.bmp,.webp,.tif,.tiff,.heic,.zip,.rar,.7z,.xml,.json">
+            <div class="uz-inner">
+              <div class="uz-title">把佐证文件拖到这里，或 <span class="uz-link">点选文件</span></div>
+              <div class="uz-hint">单个不超过 {{ max_upload_mb }}MB，一次最多 {{ max_files }} 个；不挂材料项</div>
+            </div>
+          </div>
+          <div class="pick-list"></div>
+          <div class="row" style="align-items:center;gap:8px;margin-top:6px;">
             <input type="text" name="uploader" placeholder="提交人" style="width:96px;font-size:12px;">
-            <button class="btn small" type="submit">上传（不挂材料项）</button>
+            <button class="btn small primary" type="submit">上传（不挂材料项）</button>
           </div>
         </form>
 
@@ -618,4 +645,6 @@
     });
   });
 </script>
+<script>window.UPLOAD_MAX_MB = {{ max_upload_mb }};</script>
+<script src="/static/js/upload.js"></script>
 {% endblock %}

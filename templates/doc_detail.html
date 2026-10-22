@@ -11,8 +11,9 @@
     <div class="sub">{{ doc.source_org or '—' }}　{{ doc.doc_no or '' }}　收文 {{ doc.received_date | d }}</div>
   </div>
   <div class="btn-row">
+    {% if can_edit_doc %}<a class="btn" href="javascript:void(0)" data-edit="docEditDlg">修改信息</a>{% endif %}
+    <a class="btn" href="/print/doc/{{ doc.id }}">打印事件表单</a>
     <a class="btn" href="/docs">返回列表</a>
-    <a class="btn" href="/print/list?kw={{ doc.doc_no }}">打印相关清单</a>
   </div>
 </div>
 
@@ -36,14 +37,108 @@
 <div class="flash danger">{{ err }}</div>
 {% endif %}
 
+{% if can_edit_doc %}
+<dialog id="docEditDlg" class="task-dlg">
+  <form method="post" action="/docs/{{ doc.id }}/edit">
+    <div class="dlg-head">
+      <h3>修改事件信息</h3>
+      <span class="hint">只改事件本身，已拆出的任务不受影响</span>
+    </div>
+
+    <div class="field">
+      <label>事件标题 <span style="color:var(--danger)">*</span></label>
+      <input type="text" name="title" required value="{{ doc.title }}">
+    </div>
+
+    <div class="form-grid c2">
+      <div class="field">
+        <label>文号</label>
+        <input type="text" name="doc_no" value="{{ doc.doc_no }}" placeholder="例如：闽医保〔2026〕38号">
+      </div>
+      <div class="field">
+        <label>事件单位</label>
+        <input type="text" name="source_org" value="{{ doc.source_org }}" placeholder="例如：市医疗保障局">
+      </div>
+    </div>
+
+    <div class="form-grid c2">
+      <div class="field">
+        <label>收文日期</label>
+        <input type="date" name="received_date" value="{{ doc.received_date or '' }}">
+      </div>
+      <div class="field">
+        <label>要求上报时限</label>
+        <input type="date" name="deadline" value="{{ doc.deadline or '' }}">
+      </div>
+    </div>
+
+    <div class="form-grid c3">
+      <div class="field">
+        <label>密级</label>
+        <select name="secrecy">
+          {% for o in dict_options('secrecy') %}
+          <option value="{{ o.code }}" {{ 'selected' if o.label == doc.secrecy else '' }}>{{ o.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>紧急程度</label>
+        <select name="urgency">
+          {% for o in dict_options('urgency') %}
+          <option value="{{ o.code }}" {{ 'selected' if o.label == doc.urgency else '' }}>{{ o.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>重要程度</label>
+        <select name="importance">
+          {% for label in IMPORTANCE_LEVELS %}
+          <option value="{{ label }}" {{ 'selected' if label == doc.importance else '' }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>督办层级 / 督办人</label>
+      <input type="text" name="supervisor" value="{{ doc.supervisor }}" placeholder="例如：院办督办">
+    </div>
+
+    <div class="field">
+      <label>事件要求摘要</label>
+      <textarea name="summary" rows="3" placeholder="简述文件要求办什么事、达到什么标准">{{ doc.summary }}</textarea>
+    </div>
+
+    <div class="field">
+      <label>备注</label>
+      <input type="text" name="remark" value="{{ doc.remark }}" placeholder="选填">
+    </div>
+
+    <div class="dlg-foot">
+      <button class="btn primary" type="submit">保存修改</button>
+      <button class="btn" type="button" data-close>取消</button>
+      <span class="help" style="margin-left:auto;color:var(--text-3);font-size:12px;">只有登记人本人或管理员能改</span>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+
 <div class="card">
   <div class="detail-meta" style="margin-bottom:0;">
     <div><div class="k">文号</div><div class="v">{{ doc.doc_no or '—' }}</div></div>
     <div><div class="k">事件单位</div><div class="v">{{ doc.source_org or '—' }}</div></div>
     <div><div class="k">收文日期</div><div class="v">{{ doc.received_date | d }}</div></div>
     <div><div class="k">要求上报时限</div><div class="v" style="color:var(--warning)">{{ doc.deadline | d }}</div></div>
+    <div><div class="k">登记人</div><div class="v">{{ creator_name or '—' }}</div></div>
     <div><div class="k">密级</div><div class="v">{{ doc.secrecy }}</div></div>
     <div><div class="k">紧急程度</div><div class="v">{{ doc.urgency }}</div></div>
+    <div><div class="k">重要程度</div>
+      <div class="v">
+        {% if doc.importance and doc.importance != '一般' %}
+        <span class="tag {{ 'danger' if doc.importance == '紧急' else 'warning' }}">{{ doc.importance }}</span>
+        {% else %}一般{% endif %}
+      </div>
+    </div>
     <div><div class="k">督办层级</div><div class="v">{{ doc.supervisor or '—' }}</div></div>
     <div><div class="k">原件存档</div>
       <div class="v">
@@ -152,7 +247,7 @@
         <tr>
           <td class="num">{{ loop.index }}</td>
           <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ t.code }}</td>
-          <td class="title-cell"><a href="/tasks/{{ t.id }}">{{ t.title }}</a></td>
+          <td class="title-cell {{ t.importance_tone }}"><a href="/tasks/{{ t.id }}">{{ t.title }}</a></td>
           <td class="nowrap">{{ t.dept or '—' }}</td>
           <td class="nowrap">{{ t.owner or '—' }}</td>
           <td class="nowrap">{{ t.due_date | d }}</td>

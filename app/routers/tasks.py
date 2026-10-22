@@ -242,9 +242,9 @@ async def update_phase(
 
     phase.status = status
     if status == "done":
-        # 结果只属于完成态：完成时按表单落库（可空），转回未完成一律清空，
-        # 避免打印单上"未开始"的阶段还挂着上一次的旧结果
-        phase.result = result
+        # 结果只属于完成态：完成时按表单落库（**选填**，不填默认记「已完成」），
+        # 转回未完成一律清空，避免打印单上"未开始"的阶段还挂着上一次的旧结果
+        phase.result = result or "已完成"
         phase.finish_date = date.today()
         phase.task.progress = 0  # 占位，下面统一回写
     else:
@@ -253,8 +253,8 @@ async def update_phase(
             phase.finish_date = None
 
     note = f"阶段「{phase.name}」更新为 {STATUS_LABELS.get(status, status)}"
-    if status == "done" and result:
-        note += f"，办理结果：{result}"
+    if status == "done":
+        note += f"，办理结果：{phase.result}"
     db.add(
         TaskLog(task_id=task.id, action="phase", content=note, operator=operator)
     )

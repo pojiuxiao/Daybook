@@ -50,9 +50,9 @@
     <tbody>
       {% for d in docs %}
       <tr>
-        <td class="num">{{ loop.index }}</td>
+        <td class="num"{% if d.secrecy_bg %} style="background:{{ d.secrecy_bg }};"{% endif %}>{{ loop.index }}</td>
         <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ d.doc_no or '—' }}</td>
-        <td class="title-cell"><a href="/docs/{{ d.id }}">{{ d.title }}</a></td>
+        <td class="title-cell {{ d.importance_tone }}"><a href="/docs/{{ d.id }}">{{ d.title }}</a></td>
         <td class="nowrap">{{ d.received_date | d }}</td>
         <td class="nowrap">{{ d.deadline | d }}</td>
         <td class="nowrap">

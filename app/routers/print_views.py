@@ -12,7 +12,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Department, Task
+from app.models import Department, IncomingDoc, Task, User
 from app.qparams import qint
 from app.services import task_service as svc
 from app.templating import templates
@@ -30,7 +30,36 @@ def print_list(
     kw: str = "",
     view: str = "all",
     title: str = "",
+    doc_id: str = "",
 ):
+    # 按事件打印：只打这个事件拆出的任务（精确按 doc_id，不按文号模糊搜，也不受年度限制）
+    d = qint(doc_id)
+    if d:
+        doc = db.get(IncomingDoc, d)
+        if not doc:
+            return RedirectResponse("/docs", status_code=303)
+        tasks = svc.query_tasks(db, doc_id=d, view="all")
+        scope = "事件：" + (f"{doc.doc_no} " if doc.doc_no else "") + doc.title
+        return templates.TemplateResponse(
+            request,
+            "print/list.html",
+            {
+                "tasks": tasks,
+                "year": date.today().year,
+                "dept": "",
+                "status": "",
+                "kw": "",
+                "view": "all",
+                "title": title or "事件相关任务清单",
+                "scope": scope,
+                "by_doc": True,
+                "back_url": f"/docs/{doc.id}",
+                "summary": _summarize(tasks),
+                "printed_at": date.today(),
+                "depts": [],
+            },
+        )
+
     y = qint(year) or date.today().year
     tasks = svc.query_tasks(db, year=y, dept=dept, status=status, keyword=kw, view=view)
 
@@ -48,6 +77,8 @@ def print_list(
             "summary": _summarize(tasks),
             "printed_at": date.today(),
             "depts": [d.name for d in db.query(Department).order_by(Department.sort).all()],
+            "scope": f"{y}-01-01 至 {y}-12-31",
+            "by_doc": False,
         },
     )
 
@@ -76,6 +107,35 @@ def print_task(request: Request, tid: int, db: Session = Depends(get_db)):
         request,
         "print/detail.html",
         {**detail, "printed_at": date.today()},
+    )
+
+
+@router.get("/print/doc/{doc_id}")
+def print_doc(request: Request, doc_id: int, db: Session = Depends(get_db)):
+    """按事件打印一份登记表（含已拆任务清单），便于纸质归档、报批。"""
+    doc = db.get(IncomingDoc, doc_id)
+    if not doc:
+        return RedirectResponse("/docs", status_code=303)
+
+    tasks = (
+        db.query(Task)
+        .filter(Task.doc_id == doc.id)
+        .order_by(Task.issue_date.nullslast(), Task.id)
+        .all()
+    )
+    creator = None
+    if doc.created_by:
+        creator = db.query(User).filter_by(username=doc.created_by).first()
+
+    return templates.TemplateResponse(
+        request,
+        "print/doc.html",
+        {
+            "doc": doc,
+            "tasks": tasks,
+            "creator_name": (creator.display_name or creator.username) if creator else doc.created_by,
+            "printed_at": date.today(),
+        },
     )
 
 

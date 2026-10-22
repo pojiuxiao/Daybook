@@ -1,19 +1,19 @@
-0.8.1
+0.8.2
 # 更新说明（给用系统的人看）
-- 数据库迁移机制：升级包应用后自动演进表结构（加列/加索引），无需再手工 ALTER；后台「系统运维」新增「数据库迁移」卡片，可查看状态与手动执行
-- 周期任务定义支持「办理阶段模板」：在定义里填「阶段名｜承办科室｜天数」，生成实例时自动铺成办理阶段
-- 周期定义停用改为仅管理员可操作；停用时可选择同时删除未完成任务
-- 后台「代码升级」应用升级包后，数据迁移随升级自动执行
+- 台账与事件列表新增「紧急程度 / 重要程度 / 密级」三套色标：序号格按密级上底色、标题按重要程度配色、紧急程度圆点保留，图例三组齐全，一眼区分优先级
+- 佐证材料支持拖拽上传：任务详情上传区可拖可点，能预览的文件名直接变预览链接
+- 阶段「办理结果」改选填：不填默认记「已完成」，不再卡提交
+- 事件内容允许登记者本人修改：本人或管理员可改，他人只读（历史事件无登记人记录时仅管理员可改）
+- 打印改造：新增「按事件打印登记表」（含字段 + 已拆任务清单 + 签字栏）；任务详情单区块重排（交付物移到阶段之后）；办理过程不再打印到纸面
 
 # 技术变更（给维护者看）
-- app/services/db_migrate.py          新增：迁移引擎（_schema_migrations 记录表 + 幂等执行 + 独立事务）
-- app/migrations/m_0001_fk_indexes.py 新增：首个迁移（外键补索引，CREATE INDEX IF NOT EXISTS）
-- app/db_migrate_cli.py               新增：独立进程迁移入口（升级时由 apply_package 调起，保证跑新代码）
-- app/services/upgrade_service.py    改动：apply_package 替换文件后自动跑迁移并入返回结果
-- app/main.py                         改动：lifespan 启动后自动 run_pending
-- app/routers/admin.py                改动：系统页迁移状态卡片 + 手动执行按钮 + 升级结果展示
-- app/models.py / database.py         改动：task_defs 新增 phases_tpl 列（_ensure_columns 幂等补）
-- app/services/task_service.py        新增：apply_tpl_phases 按模板铺阶段
-- app/routers/defs.py                 改动：阶段模板输入 + 停用权限收口（仅管理员）
-- deploy/make_release.py              改动：包内说明更新（数据库迁移自动完成）
-- app/__init__.py                     版本号 0.8.0 → 0.8.1
+- app/models.py                       改动：新增 importance/created_by 列 + 配色常量集中（SECRECY_COLORS/URGENCY_COLORS/IMPORTANCE_COLORS/SECRECY_BG_COLORS）
+- app/database.py                     改动：_ensure_columns 为 incoming_docs 幂等补 importance/created_by 列
+- app/migrations/m_0002_incoming_docs_cols.py 新增：迁移模块登记上述加列（PRAGMA 探测 + ALTER，幂等可追溯）
+- app/templating.py                   改动：注入配色常量到模板（序号圆点 / 图例改用统一来源）
+- app/routers/docs.py                 新增：/docs/{doc_id}/edit（本人或管理员可改）+ 登记 created_by
+- app/routers/print_views.py          新增：/print/doc/{doc_id}（按事件打印登记表）
+- static/js/upload.js                 改动：泛化为多区拖拽（扫描全部 .upload-zone，各区独立）
+- templates/                          改动：index/task_detail/doc_detail/docs/doc_form/print 系列
+- static/css/app.css                  改动：色标 / 图例 / 拖拽区样式
+- app/__init__.py                     版本号 0.8.1 → 0.8.2

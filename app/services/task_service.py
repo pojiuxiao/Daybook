@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
 
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     STATUS_FLOW,
@@ -629,9 +629,16 @@ def query_tasks(
     keyword: str = "",
     view: str = "main",
     type_id: Optional[int] = None,
+    doc_id: Optional[int] = None,
 ) -> list[Task]:
-    """台账查询。view=main 主线视图（周期任务只留最新一期，整改任务折进链里）。"""
+    """台账查询。view=main 主线视图（周期任务只留最新一期，整改任务折进链里）。
+
+    doc_id：只看某个事件拆出的任务（事件详情「打印相关清单」用，精确匹配而非文号模糊搜）。
+    """
     q = db.query(Task)
+
+    if doc_id:
+        q = q.filter(Task.doc_id == doc_id).options(joinedload(Task.doc))
 
     if year:
         q = q.filter(
@@ -678,6 +685,11 @@ def query_tasks(
         )
 
     tasks = q.order_by(Task.issue_date.desc().nullslast(), Task.id.desc()).all()
+
+    # 紧急程度色标：事件登记时填的 urgency，挂在关联 doc 上；这里顺手附到任务上
+    # （纯展示属性，非数据库字段，不入库）。没挂事件的默认「普通」。
+    for t in tasks:
+        t.urgency = t.doc.urgency if t.doc else "普通"
 
     if view == "main":
         tasks = _main_view(tasks)
