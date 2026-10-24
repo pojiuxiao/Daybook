@@ -1,15 +1,24 @@
-0.8.3
+0.8.4
 # 更新说明（给用系统的人看）
-- 周期任务新增「合并打印」：在周期定义页点「打印清单」，即可把该定义名下全部周期实例（含各期、含已归档）按下达日期倒序打印成一张清单，样式与事件打印一致
-- 根治「升级后样式/功能没变」：所有静态资源（CSS/JS）引用自动带版本号，升级换文件后浏览器必然重新拉取，不再被旧缓存误导（色标、拖拽上传等问题根因在此）
-- 顺手修复：周期打印清单副标题不再显示叠词；打印场景默认含已归档任务，历史各期不再漏打
+- 修复「换一台服务器部署就报 Base Python not found」：即使服务器上已经装好 Python，setup.bat 也找不到。
+  原因：安装脚本里写死了开发机的 Python 路径。现在改成自动查找，顺序是
+  项目 .venv → py 启动器 → PATH 里的 python → 常见安装目录（C:\Python3xx、C:\Program Files\Python3xx、
+  当前用户目录、D 盘 / E 盘下的 Python3xx 等）
+- 自动找不到时不再直接退出：会提示把 python.exe 拖进窗口（或粘贴完整路径）回车，就能接着装
+- 也支持命令行直接指定解释器：setup.bat "D:\Python313\python.exe"
+- deploy\install.bat（一键部署）与 deploy\check_env.bat（环境体检）同步加上同样的查找逻辑，
+  服务器上不会再把「已经装了」误判成「没装」
+- check_env.py 新增提示：当前解释器不在 PATH 里时会明说原因（装 Python 时没勾 Add to PATH 的典型症状）
+- setup.bat 额外增强：装机前先校验 Python 版本（需 3.10+）、目录里有 deploy\wheels 时自动走离线安装、
+  失败时分别提示「建 venv 失败 / 装依赖失败 / 初始化数据库失败」而不是笼统报错
 
 # 技术变更（给维护者看）
-- app/routers/print_views.py          新增：/print/list?def_id= 分支（按周期定义合并打印，复用清单模板）
-- app/services/task_service.py        改动：query_tasks 新增 def_id 过滤 + include_archived 参数（打印场景传 True，台账默认仍排除归档，向后兼容）
-- templates/defs.html                 新增：每个周期定义卡片「打印清单」入口
-- templates/print/list.html           改动：返回按钮在 by_def 时指回 /defs；副标题判断扩为 by_doc or by_def
-- app/templating.py                   改动：新增 asset_url() 给静态资源加 ?v=<mtime> 版本号，注册为全局
-- base/login/print/detail/doc/list 等模板：app.css、split.js、upload.js 引用改用 asset_url
-- tests/review/test_print_output.py   新增：周期定义打印专测（49/49 全过）
-- app/__init__.py                     版本号 0.8.2 → 0.8.3
+- setup.bat                           重写：去掉写死的开发机路径；6 级探测（参数/.venv/py/python/常见目录/交互输入）
+                                      + 3.10 版本校验 + pip 离线 wheels 支持 + 分阶段失败提示
+- init_db.bat                         改动：同样去掉写死路径，改为多级探测 + 支持参数指定
+- deploy/install.bat                  改动：STEP 0 增加「常见安装目录扫描」与「交互输入 python.exe 路径」
+- deploy/check_env.bat                改动：解释器探测改为解析出绝对 exe（原为 "py -3" 裸命令），
+                                      增加常见目录扫描与交互输入；调用处统一加引号（兼容带空格的安装路径）
+- deploy/check_env.py                 改动：新增 shutil.which 检测，解释器不在 PATH 时给 WARN 并说明原因
+- _VERSION.txt / app/__init__.py      版本号 0.8.3 → 0.8.4
+- 四份 bat 均为 GBK/ASCII + CRLF，无 BOM（遵循项目 bat 编码铁律）

@@ -104,6 +104,14 @@
 
 ---
 
+## 2026-10-24
+
+| 时间 | 谁 | 改了什么 | 影响文件 | 验证 |
+|---|---|---|---|---|
+| 12:40 | 灵北星 | **【大杨报障】换服务器部署报 `Base Python not found`（服务器上明明装好了 Python）**<br>**根因**：`setup.bat` 与 `init_db.bat` 的 fallback 里**写死了开发机路径**（`C:\Users\Y\.workbuddy\binaries\...`），随安装包发了出去，别的机器上必然找不到。<br>**修复**：四份 bat 统一为多级探测 —— 命令行参数 → 项目 .venv → `py -3` 解析 sys.executable → PATH 里的 python → 常见安装目录（30 项，含 C/D/E 盘与用户目录）→ 交互式拖入 python.exe；另支持 `setup.bat "D:\Python313\python.exe"` 直接指定。`install.bat` / `check_env.bat` / `check_env.py` 同步加强；setup.bat 增 3.10 版本校验、离线 wheels、分阶段失败提示 | `setup.bat`、`init_db.bat`、`deploy\install.bat`、`deploy\check_env.bat`、`deploy\check_env.py`、`_VERSION.txt`、`app\__init__.py` | ①受限 PATH（模拟 python 未加 PATH）跑探测段：setup.bat 与 install.bat 均回退命中 `D:\Tools\Python\Python313\python.exe`；②参数 / PATH / 受限 PATH 三条入口全部命中正确解释器；③交互输入带引号（拖拽）与纯路径均正确去引号并通过存在性校验；④临时目录从零跑 setup.bat 全流程（建 venv → 装依赖 → seed 初始化）通过；⑤四份 bat 复检 GBK/ASCII + CRLF + 无 BOM |
+
+---
+
 ## 冲突记录（复盘用，别再犯）
 
 | 冲突 | 表现 | 教训 |

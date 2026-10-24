@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -103,6 +104,15 @@ def check_python() -> None:
             add("WARN", "多解释器", f"PATH 下有 {len(paths)} 个 python")
     except Exception:
         pass
+
+    # 当前解释器不在 PATH 里 —— 装 Python 时没勾 "Add to PATH"
+    # 这不是致命问题（setup/install/check_env 三个 bat 都会扫常见安装目录），
+    # 但如果不提前说出来，运维会以为是"没装 Python"。
+    if shutil.which("python") is None and shutil.which("py") is None:
+        print(WARN + "当前解释器不在 PATH 里（装 Python 时可能没勾 Add to PATH）")
+        print("      安装脚本会自动扫描常见安装目录，通常能正常部署；")
+        print("      但建议重新安装并勾选 Add python.exe to PATH，省去后续麻烦。")
+        add("WARN", "PATH 缺失", "python / py 都不在 PATH")
 
 
 def check_pip() -> None:

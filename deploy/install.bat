@@ -55,6 +55,60 @@ if not defined BASE_PY (
   if not errorlevel 1 set "BASE_PY=python"
 )
 
+REM 4) common install folders
+REM    covers "python installed but 'Add to PATH' was not checked"
+if not defined BASE_PY (
+  for %%d in (
+    "%LOCALAPPDATA%\Programs\Python\Python313"
+    "%LOCALAPPDATA%\Programs\Python\Python312"
+    "%LOCALAPPDATA%\Programs\Python\Python311"
+    "%LOCALAPPDATA%\Programs\Python\Python310"
+    "%LOCALAPPDATA%\Programs\Python\Python39"
+    "C:\Program Files\Python313"
+    "C:\Program Files\Python312"
+    "C:\Program Files\Python311"
+    "C:\Program Files\Python310"
+    "C:\Program Files\Python39"
+    "C:\Python313"
+    "C:\Python312"
+    "C:\Python311"
+    "C:\Python310"
+    "C:\Python39"
+    "D:\Python313"
+    "D:\Python312"
+    "D:\Python311"
+    "D:\Python310"
+    "D:\Python39"
+    "D:\Tools\Python\Python313"
+    "D:\Tools\Python\Python312"
+    "D:\Tools\Python\Python311"
+    "D:\Programs\Python\Python313"
+    "D:\Programs\Python\Python312"
+    "D:\Programs\Python\Python311"
+    "E:\Python313"
+    "E:\Python312"
+    "E:\Python311"
+  ) do (
+    if not defined BASE_PY if exist "%%~d\python.exe" set "BASE_PY=%%~d\python.exe"
+  )
+)
+
+REM 5) last resort - ask the operator
+if not defined BASE_PY (
+  echo.
+  echo   Python was NOT found automatically.
+  echo   If Python is already installed on this server: drag python.exe
+  echo   into this window ^(or paste its full path^), then press Enter.
+  echo   Example: D:\Python313\python.exe
+  echo   Press Enter with nothing to abort.
+  echo.
+  set /p "BASE_PY=  python.exe path: "
+  if defined BASE_PY (
+    set "BASE_PY=!BASE_PY:"=!"
+    for /f "delims=" %%i in ("!BASE_PY!") do set "BASE_PY=%%~i"
+  )
+)
+
 if not defined BASE_PY (
   echo.
   echo [!!] Python not found on this machine.
