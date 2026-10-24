@@ -135,8 +135,10 @@ def collect_current() -> dict[str, Path]:
 
 def extract_old(rar: Path) -> Path:
     """解出旧部署包到临时目录，返回其项目根。**只读旧包，不碰项目目录。**"""
+    # 强制基于本次 --old 重新解压：dist\_prev_pkg 若残留旧版缓存，
+    # 直接复用会让增量包比错版本（曾误生成 0.7.0→0.8.4 而非实际版本）。
     if CACHE.exists():
-        return CACHE / OLD_PREFIX if (CACHE / OLD_PREFIX).is_dir() else CACHE
+        shutil.rmtree(CACHE)
     CACHE.mkdir(parents=True, exist_ok=True)
     # bsdtar（Windows 自带 tar）能读 rar
     r = subprocess.run(

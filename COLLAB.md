@@ -218,6 +218,11 @@ async def friendly_validation_error(request: Request, exc: RequestValidationErro
 | R-05 | ✅ 已落地（v0.7.0，方案①） | ~~**后台管理模块与全站一样没有登录校验**~~ → **已落地全站登录 + 三级角色（管理员/特权用户/普通用户）+ 后台 7 模块按模块勾选授权**（大杨直接指派功能开发做）。`/admin/system/wipe`、`reset-demo`、`backup/*/delete` 等危险操作现在需登录且按角色/模块授权才能触发 | `app/routers/admin.py`、`app/auth.py`、`app/main.py` | 见 CHANGELOG 2026-10-15 下午条；8020 实测普通用户禁后台、特权用户按模块授权、管理员专属用户管理 | 2026-10-15 完成 |
 | R-06 | ✅ 已修复 | 灵北星自测的"档案体检"把**系统自动生成的目录说明**（`_来文档案目录.txt`、`_任务佐证目录.txt`）误判成孤儿文件 —— 若点"清理孤儿文件"会删掉用户档案里的目录说明。**在正式数据上实测撞到（报 4 个孤儿，实际全是目录说明）** | `app/services/admin_service.py::archive_health` | 已排除 `_` 前缀文件并单列计数；新增 3 项断言锁死 | 2026-10-14 完成 |
 | R-07 | P1 | **`tests/test_archive_e2e.py` 未跟随 v0.7.0 全站登录鉴权**：脚本用裸 `requests`、无登录会话，POST 全被中间件 303 跳 `/login`，导致第 1 步即崩（`ValueError: int('new')`），**75 项端到端自测目前整体不可用**；且第 [0] 项硬编码版本断言 `0.6.1` 与当前 `0.7.0` 不符。**这是测试脚本自身问题，非应用缺陷**（同环境用带登录的 `tests/review/test_deploy_verify.py` 21 项全过可证） | `tests/test_archive_e2e.py`（第 106 行版本断言、第 136 行取 doc_id） | ① 脚本开头改用 `requests.Session()` 并 POST `/login`（admin/admin123）建立会话后再跑；② 版本断言改为读 `/healthz` 返回值动态比对，别硬编码 | ⏳ 待功能开发处理 |
+| R-08 | P1 | **登录无暴破防护**：`POST /login` 无失败计数/锁定/延迟，公网可无限试密码（pbkdf2 减速有限）。**公网部署后升级为紧急** | `app/routers/auth.py:29-44` | 建议：内存计数器按 IP+用户名，5 次失败锁 15 分钟；不引第三方依赖。详见 `reviews/安全审查报告_20261024.md` | ⏳ 待处理 |
+| R-09 | P1 | **默认管理员 admin/admin123**（`ensure_default_admin`）：公网上是扫描器第一组试撞凭据，未改密即等于开门。**运维紧急项：大杨立即改密**；代码层后续加首次登录强制改密 | `app/auth.py` | 先改密（运维），再补强制改密逻辑 | ⏳ 待处理 |
+| R-10 | P1 | **登录 open redirect**：`next` 参数未校验直接跳转，`/login?next=https://evil.com` 登录后跳外站钓鱼 | `app/routers/auth.py:25`、`auth.py:40` | 只允许以 `/` 开头且不以 `//`、`/\` 开头的 next，否则回 `/`。三行守卫 | ⏳ 待处理 |
+| R-11 | P2 | `/api-docs` 未登录可访问（白名单豁免），公网暴露全部路由结构 | `app/main.py:51` | 公网部署时从 `_WHITE` 移除或加开关 | ⏳ 待处理 |
+| R-12 | P2 | 全站明文 HTTP，会话 cookie 可被嗅探重放（公网链路） | 部署面（uvicorn 直听 8020） | Nginx 反代 + HTTPS，8020 只听 127.0.0.1；上 HTTPS 后补 `secure=True` | ⏳ 待处理 |
 
 ---
 

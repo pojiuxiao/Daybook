@@ -5,6 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <style>
+    /* 侧栏「当前登录」卡片（2026-10-24 大杨要求美化）。
+       只作用于下列 user-* / logout-link 类，app.css 里原本没有这几个类的定义，
+       放这里避免动共享样式表。 */
+    .user-box {
+      display: flex; align-items: center; gap: 9px;
+      margin: 2px 16px 16px; padding: 9px 10px;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: linear-gradient(180deg, #FFFFFF, #FBFAF7);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+    }
+    .user-avatar {
+      width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--info-bg); border: 1px solid var(--info-line);
+      color: var(--info); font-size: 12.5px; font-weight: 600;
+    }
+    .user-meta { min-width: 0; flex: 1; line-height: 1.35; }
+    .user-name {
+      font-size: 12.5px; font-weight: 500; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .user-role { font-size: 10.5px; color: var(--text-3); }
+    .logout-link {
+      flex: 0 0 auto; font-size: 11px; color: var(--text-3);
+      padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
+      background: var(--surface);
+    }
+    .logout-link:hover {
+      color: var(--danger); border-color: var(--danger-line);
+      background: var(--danger-bg); text-decoration: none;
+    }
+    /* 侧栏底部：左侧「数据/档案/版本」三行，右侧缩小版公众号二维码（2026-10-24）。
+       二维码默认 46px 不占地，鼠标悬停时绝对定位弹出 124px 原尺寸浮层，
+       浮层脱离文档流，不会把侧栏布局撑开。 */
+    .foot-row { display: flex; align-items: flex-end; gap: 10px; }
+    .foot-meta { min-width: 0; flex: 1; line-height: 1.75; }
+    .gzh-mini { position: relative; width: 46px; height: 46px; flex: 0 0 46px; cursor: zoom-in; }
+    .gzh-mini img {
+      position: absolute; right: 0; bottom: 0;
+      width: 46px; height: 46px;
+      border: 1px solid var(--border); border-radius: 5px; background: #fff;
+      transition: width .18s ease, height .18s ease, box-shadow .18s ease, border-radius .18s ease;
+    }
+    .gzh-mini img:hover {
+      width: 124px; height: 124px; border-radius: 6px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, .2); z-index: 30;
+    }
+  </style>
 </head>
 <body>
 {% set path = request.url.path %}
@@ -33,14 +82,30 @@
     {% if request.state.user %}
     <div class="nav-title">当前登录</div>
     <div class="user-box">
-      <div class="user-name">{{ request.state.user.display_name }}
-        <span class="role-tag">{{ USER_ROLE_LABELS[request.state.user.role] }}</span></div>
-      <a href="/logout" class="logout-link">退出登录</a>
+      <div class="user-avatar">{{ (request.state.user.display_name or '?')[:1] | upper }}</div>
+      <div class="user-meta">
+        <div class="user-name" title="{{ request.state.user.display_name }}">{{ request.state.user.display_name }}</div>
+        <div class="user-role" style="color:{{ {'admin':'var(--info)','privileged':'var(--warning)'}.get(request.state.user.role, 'var(--text-3)') }};">{{ USER_ROLE_LABELS[request.state.user.role] }}</div>
+      </div>
+      <a href="/logout" class="logout-link" title="退出登录">退出</a>
     </div>
     {% endif %}
 
     <div class="sidebar-foot">
-      数据 data/task.db　档案 data/archive<br>版本 v{{ APP_VERSION }}
+      <!-- 底部信息行：左侧数据/档案/版本，右侧公众号二维码（2026-10-24 大杨要求）。
+           图片在 static/img/qrcode_gzh.jpg，请勿删除本区块或图片文件。
+           二维码默认 46px，悬停弹出 124px 原尺寸；图片丢失时 onerror 隐藏小块，布局不受影响。 -->
+      <div class="foot-row">
+        <div class="foot-meta">
+          <div>数据 data/task.db</div>
+          <div>档案 data/archive</div>
+          <div>版本 v{{ APP_VERSION }}</div>
+        </div>
+        <div class="gzh-mini" id="gzh-qr" title="微信扫码关注公众号">
+          <img src="{{ asset_url('img/qrcode_gzh.jpg') }}" alt="微信公众号二维码"
+               onerror="var b=document.getElementById('gzh-qr'); if(b) b.style.display='none';">
+        </div>
+      </div>
     </div>
   </aside>
 
