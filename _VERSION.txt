@@ -1,19 +1,15 @@
-0.8.2
+0.8.3
 # 更新说明（给用系统的人看）
-- 台账与事件列表新增「紧急程度 / 重要程度 / 密级」三套色标：序号格按密级上底色、标题按重要程度配色、紧急程度圆点保留，图例三组齐全，一眼区分优先级
-- 佐证材料支持拖拽上传：任务详情上传区可拖可点，能预览的文件名直接变预览链接
-- 阶段「办理结果」改选填：不填默认记「已完成」，不再卡提交
-- 事件内容允许登记者本人修改：本人或管理员可改，他人只读（历史事件无登记人记录时仅管理员可改）
-- 打印改造：新增「按事件打印登记表」（含字段 + 已拆任务清单 + 签字栏）；任务详情单区块重排（交付物移到阶段之后）；办理过程不再打印到纸面
+- 周期任务新增「合并打印」：在周期定义页点「打印清单」，即可把该定义名下全部周期实例（含各期、含已归档）按下达日期倒序打印成一张清单，样式与事件打印一致
+- 根治「升级后样式/功能没变」：所有静态资源（CSS/JS）引用自动带版本号，升级换文件后浏览器必然重新拉取，不再被旧缓存误导（色标、拖拽上传等问题根因在此）
+- 顺手修复：周期打印清单副标题不再显示叠词；打印场景默认含已归档任务，历史各期不再漏打
 
 # 技术变更（给维护者看）
-- app/models.py                       改动：新增 importance/created_by 列 + 配色常量集中（SECRECY_COLORS/URGENCY_COLORS/IMPORTANCE_COLORS/SECRECY_BG_COLORS）
-- app/database.py                     改动：_ensure_columns 为 incoming_docs 幂等补 importance/created_by 列
-- app/migrations/m_0002_incoming_docs_cols.py 新增：迁移模块登记上述加列（PRAGMA 探测 + ALTER，幂等可追溯）
-- app/templating.py                   改动：注入配色常量到模板（序号圆点 / 图例改用统一来源）
-- app/routers/docs.py                 新增：/docs/{doc_id}/edit（本人或管理员可改）+ 登记 created_by
-- app/routers/print_views.py          新增：/print/doc/{doc_id}（按事件打印登记表）
-- static/js/upload.js                 改动：泛化为多区拖拽（扫描全部 .upload-zone，各区独立）
-- templates/                          改动：index/task_detail/doc_detail/docs/doc_form/print 系列
-- static/css/app.css                  改动：色标 / 图例 / 拖拽区样式
-- app/__init__.py                     版本号 0.8.1 → 0.8.2
+- app/routers/print_views.py          新增：/print/list?def_id= 分支（按周期定义合并打印，复用清单模板）
+- app/services/task_service.py        改动：query_tasks 新增 def_id 过滤 + include_archived 参数（打印场景传 True，台账默认仍排除归档，向后兼容）
+- templates/defs.html                 新增：每个周期定义卡片「打印清单」入口
+- templates/print/list.html           改动：返回按钮在 by_def 时指回 /defs；副标题判断扩为 by_doc or by_def
+- app/templating.py                   改动：新增 asset_url() 给静态资源加 ?v=<mtime> 版本号，注册为全局
+- base/login/print/detail/doc/list 等模板：app.css、split.js、upload.js 引用改用 asset_url
+- tests/review/test_print_output.py   新增：周期定义打印专测（49/49 全过）
+- app/__init__.py                     版本号 0.8.2 → 0.8.3

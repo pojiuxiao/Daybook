@@ -12,7 +12,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Department, IncomingDoc, Task, User
+from app.models import Department, IncomingDoc, Task, TaskDef, User
 from app.qparams import qint
 from app.services import task_service as svc
 from app.templating import templates
@@ -31,6 +31,7 @@ def print_list(
     view: str = "all",
     title: str = "",
     doc_id: str = "",
+    def_id: str = "",
 ):
     # 按事件打印：只打这个事件拆出的任务（精确按 doc_id，不按文号模糊搜，也不受年度限制）
     d = qint(doc_id)
@@ -38,7 +39,7 @@ def print_list(
         doc = db.get(IncomingDoc, d)
         if not doc:
             return RedirectResponse("/docs", status_code=303)
-        tasks = svc.query_tasks(db, doc_id=d, view="all")
+        tasks = svc.query_tasks(db, doc_id=d, view="all", include_archived=True)
         scope = "事件：" + (f"{doc.doc_no} " if doc.doc_no else "") + doc.title
         return templates.TemplateResponse(
             request,
@@ -54,6 +55,34 @@ def print_list(
                 "scope": scope,
                 "by_doc": True,
                 "back_url": f"/docs/{doc.id}",
+                "summary": _summarize(tasks),
+                "printed_at": date.today(),
+                "depts": [],
+            },
+        )
+
+    # 按周期定义打印：合并打印该定义生成的所有任务实例（含各期），不受年度限制，按下达日期倒序
+    di = qint(def_id)
+    if di:
+        defn = db.get(TaskDef, di)
+        if not defn:
+            return RedirectResponse("/defs", status_code=303)
+        tasks = svc.query_tasks(db, def_id=di, view="all", include_archived=True)
+        scope = "周期定义：" + defn.name
+        return templates.TemplateResponse(
+            request,
+            "print/list.html",
+            {
+                "tasks": tasks,
+                "year": date.today().year,
+                "dept": "",
+                "status": "",
+                "kw": "",
+                "view": "all",
+                "title": title or "周期任务办理清单",
+                "scope": scope,
+                "by_def": True,
+                "back_url": "/defs",
                 "summary": _summarize(tasks),
                 "printed_at": date.today(),
                 "depts": [],

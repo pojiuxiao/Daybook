@@ -11,6 +11,7 @@
 
 | 时间 | 谁 | 改了什么 | 影响文件 | 验证 |
 |---|---|---|---|---|
+| 2026-10-24 11:50 | 灵北星 | v0.8.3 发版：周期任务合并打印 + 静态资源版本号根治缓存 | app/routers/print_views.py; app/services/task_service.py; templates/defs.html; templates/print/list.html; app/templating.py + 各模板静态引用改 asset_url; app/__init__.py 版本 0.8.2→0.8.3 | test_print_output 49/49 全过；make_release 自包含完整升级包 + 沙箱真机验证 |
 | 2026-10-22 16:00 | 灵北星 | **v0.8.2 发版（三套色标 + 拖拽上传 + 事件可编辑 + 打印改造）**：汇总 10-21~10-22 一组改动 —— ① 台账与事件列表三套色标（密级序号底色 / 重要程度标题配色 / 紧急程度圆点，图例三组齐全，配色常量集中 models.py 经 templating 注入模板）② 佐证材料拖拽上传 + 可预览（upload.js 由单区绑定泛化为多区扫描）③ 阶段「办理结果」改选填，不填默认记「已完成」④ 事件内容允许登记者本人或管理员修改（新增 created_by 登记人）⑤ 打印改造：新增「按事件打印登记表」/ 任务详情单区块重排 / 办理过程不打印。 schema：incoming_docs 新增 importance、created_by（_ensure_columns 兜底 + 新增迁移模块 m_0002 登记，PRAGMA 探测后 ALTER，幂等可追溯） | 见下方 10-21~10-22 各流水条目 | 各模块测试全过（拖拽 18 / 阶段结果 27 / 重要程度 29 / 编辑权限 25 / 打印 39）；make_release 打 0.8.2 完整升级包；沙箱真机验证 healthz=0.8.2 且迁移 m_0002 幂等、incoming_docs 两列就位 |
 | 2026-10-20 15:10 | 灵北星 | **v0.8.1 发版（数据库迁移机制 + 周期定义阶段模板）**：① **数据库迁移机制**：新增 `app/services/db_migrate.py` 迁移引擎（`_schema_migrations` 记录表 + 幂等执行 + 独立事务）、`app/migrations/m_0001_fk_indexes.py`（外键补索引）、`app/db_migrate_cli.py`（独立进程入口）；`upgrade_service.apply_package` 替换文件后自动跑迁移、`main.py` lifespan 启动自动 `run_pending`、后台系统页新增「数据库迁移」卡片与手动执行按钮。② **周期任务定义「阶段模板」**：`task_defs` 加 `phases_tpl` 列（`_ensure_columns` 幂等补），`task_service.apply_tpl_phases` 生成实例时自动铺阶段；停用改仅管理员可操作、停用时可选删未完成实例（级联删阶段/记录/附件）。③ 修复 `/defs` 500（Jinja `match` 测试不存在）。 | **新增**：`app/services/db_migrate.py`、`app/migrations/__init__.py`、`app/migrations/m_0001_fk_indexes.py`、`app/db_migrate_cli.py`、`tests/review/test_def_phases_tpl.py`、`tests/review/test_def_toggle_delete.py`、`tests/review/test_def_toggle_admin_only.py`<br>**改动**：`app/__init__.py`(0.8.0→0.8.1)、`_VERSION.txt`、`app/models.py`、`app/database.py`、`app/services/task_service.py`、`app/routers/defs.py`、`app/routers/admin.py`、`app/main.py`、`deploy/make_release.py`、`templates/defs.html`、`templates/task_detail.html`、`templates/print/detail.html`、`templates/admin/system.html`、`README.md` | ①迁移机制三关验证（引擎/CLI/端到端升级链路）全过；端到端抓到 `run_pending` 未先 `init_db` 建表会 `no such table`，已修；②defs 三测试 23/15/16 全过；③make_release 打 0.8.1 完整升级包（自包含、不含 data/.env/.venv）；④正式 `task.db` 全程未写入测试数据（验证用临时库/项目副本沙箱） |
 
@@ -94,6 +95,15 @@
 
 ---
 
+## 2026-10-23
+
+| 时间 | 谁 | 改了什么 | 影响文件 | 验证 |
+|---|---|---|---|---|
+| 11:05 | 灵北星 | **【大杨报障】周期定义页「打印清单」把全年无关任务也打出来了**<br>**根因不是代码，是没重启**：`/print/list?def_id=` 分支（按定义过滤，含各期、不分年度）已写进工作树（`print_views.py`+`task_service.py`，09:52 改完），但 8020 进程 09:01:44 就起来了 → 跑的是**旧模块**，`def_id` 这个未知 query 被 FastAPI 直接忽略 → 落到年度台账默认分支（标题「2026 年度任务办理台账」、8 项全打）。<br>**处置**：重启 8020（旧 PID 34660 → 新 6060）。反证：`healthz` 版本号由 `0.8.1` 变为 `0.8.2`，说明旧进程确实还在加载陈旧模块。<br>**顺手改一处观感**：`print/list.html` 副标题判断由 `by_doc` 扩为 `by_doc or by_def`，周期清单不再显示「统计范围：周期定义：xxx」的叠词 | `templates/print/list.html`（1 处判断）、`tests/review/test_print_output.py`（补 14 项） | ①`test_print_output.py` **49/49 全过**，新增段专测周期定义打印：含本定义全部 3 期、**不含同年度其他普通任务 / 其他定义任务 / 事件任务**、合计 3 项、标题为「周期任务办理清单」、副标题带定义名、不是年度台账标题、返回回 `/defs`、不存在定义 303；②重启后 `healthz` 200（v0.8.2） |
+| 11:00 | 灵北星 | **复盘提醒（写进冲突记录级）**：这批「按周期定义打印」的改动是并行会话 09:40~09:52 写进工作树的**未提交状态**，与 09:01 起跑的进程错位，造成"代码明明改了、页面还是老样子"。**改完 `.py` 必须重启，改完先 `healthz` 核对版本号与进程启动时间**（`进程 StartTime > 文件 mtime` 才叫真加载） | 无（流程约定） | — |
+
+---
+
 ## 冲突记录（复盘用，别再犯）
 
 | 冲突 | 表现 | 教训 |
@@ -102,3 +112,4 @@
 | 端口抢占 | 8020 被两边反复启停，A 刚起好 B 就杀掉 | 功能开发占 8020；审查验证用 8030 独立跑 |
 | 测试数据污染 | 审查方往正式库 `task.db` 写了测试来文与文件 | 审查用独立库 `data/task_review.db`（见申请 #1） |
 | 假故障误判 | 服务端 500 被当成代码 bug，实际是**旧进程没重载新模板** | 改完 `.py` 必须重启；开发期用 `run_dev.bat` 自动重载 |
+| 并行改同一功能撞车 | 两边先后加了"按事件打印""按周期定义打印"，都改 `print_views.py` + `print/list.html`；一边的改动落在未提交状态、另一边已在旧进程上验证，结果"功能明明写了却打不出预期" | **动手改共享文件前先 `git status` + 看文件 mtime**；有他人未提交改动时只做"加判断不重写"，改完立刻登记谁改了哪几行 |

@@ -95,8 +95,8 @@
 
 <div class="toolbar no-print">
   <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
-  {% if by_doc %}
-  <a class="btn" href="{{ back_url }}">返回事件详情</a>
+  {% if by_doc or by_def %}
+  <a class="btn" href="{{ back_url }}">返回</a>
   {% else %}
   <a class="btn" href="/?{{ request.url.query }}">返回台账</a>
   <form method="get" action="/print/list" style="display:flex;gap:8px;align-items:center;">
@@ -129,7 +129,7 @@
   <h1>{{ title }}</h1>
   <div class="sheet-sub">
     {% if dept %}责任科室：{{ dept }}　|　{% endif %}
-    {% if by_doc %}{{ scope }}　|　{% else %}统计范围：{{ scope }}　|　{% endif %}
+    {% if by_doc or by_def %}{{ scope }}　|　{% else %}统计范围：{{ scope }}　|　{% endif %}
     制表日期：{{ printed_at | d }}　|　共 {{ summary.total }} 项
   </div>
 

@@ -630,6 +630,8 @@ def query_tasks(
     view: str = "main",
     type_id: Optional[int] = None,
     doc_id: Optional[int] = None,
+    def_id: Optional[int] = None,
+    include_archived: bool = False,
 ) -> list[Task]:
     """台账查询。view=main 主线视图（周期任务只留最新一期，整改任务折进链里）。
 
@@ -639,6 +641,9 @@ def query_tasks(
 
     if doc_id:
         q = q.filter(Task.doc_id == doc_id).options(joinedload(Task.doc))
+
+    if def_id:
+        q = q.filter(Task.def_id == def_id).options(joinedload(Task.doc))
 
     if year:
         q = q.filter(
@@ -670,7 +675,8 @@ def query_tasks(
     else:
         # 未选状态（"全部状态"）时默认不显示已归档 —— 归档件是台账的"历史档案"，
         # 天天挂在列表里只会干扰在办件；要看得在状态筛选里显式选「已归档」
-        q = q.filter(Task.status != "archived")
+        if not include_archived:
+            q = q.filter(Task.status != "archived")
 
     if keyword:
         like = f"%{keyword}%"

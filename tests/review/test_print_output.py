@@ -158,6 +158,42 @@ hd = r.text
 check("仍有「打印事件表单」按钮", f"/print/doc/{doc.id}" in hd)
 check("「打印相关清单」按钮已撤掉", "打印相关清单" not in hd and "/print/list?doc_id=" not in hd)
 
+# ---- 8. 按周期定义打印清单：只打这个定义生成的实例，不掺其他任务 ----
+defn = models.TaskDef(name="医保结算数据月度自查", dept="医务科", owner="陈医生",
+                      period="month", gen_day=1, duration_days=20, active=True)
+db.add(defn)
+db.commit()
+
+for m, tname in [(8, "医保结算数据月度自查（2026-08）"),
+                 (9, "医保结算数据月度自查（2026-09）"),
+                 (10, "医保结算数据月度自查（2026-10）")]:
+    db.add(models.Task(code=f"RW-DEF-{m}", title=tname, def_id=defn.id, status="not_started",
+                       issue_date=date(2026, m, 1), due_date=date(2026, m, 20),
+                       dept="医务科", owner="陈医生", priority="mid"))
+# 同年度但不属于这个定义的任务（模拟"凑热闹"的普通任务），必须打不出来
+db.add(models.Task(code="RW-NOISE-1", title="病历书写缺陷集中整改", status="not_started",
+                   issue_date=date(2026, 10, 1), dept="医务科", priority="mid"))
+db.add(models.Task(code="RW-NOISE-2", title="别的定义的周期任务",
+                   def_id=None, status="not_started", issue_date=date(2026, 10, 2),
+                   dept="信息科", priority="mid"))
+db.commit()
+
+r = client.get(f"/print/list?def_id={defn.id}")
+check("按周期定义打印 200", r.status_code == 200, r.status_code)
+hdef = r.text
+check("含该定义全部 3 期任务",
+      all(x in hdef for x in ["（2026-08）", "（2026-09）", "（2026-10）"]), "缺期次")
+check("不含其他普通任务", "病历书写缺陷集中整改" not in hdef and "别的定义的周期任务" not in hdef)
+check("不含事件任务", "导出医保结算明细" not in hdef)
+check("合计条数=3", "共 3 项" in hdef)
+check("标题为周期任务办理清单", "周期任务办理清单" in hdef)
+check("副标题显示周期定义名", "周期定义：" in hdef and "医保结算数据月度自查" in hdef)
+check("不是年度台账标题", "年度任务办理台账" not in hdef)
+check("返回按钮回周期定义页", "/defs" in hdef)
+
+r = client.get("/print/list?def_id=99999", follow_redirects=False)
+check("不存在的周期定义 → 303", r.status_code == 303, r.status_code)
+
 db.close()
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)

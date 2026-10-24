@@ -147,6 +147,7 @@
         {% if d.need_supervise %}<span class="tag warning" style="margin-left:8px;">督办</span>{% endif %}
       </div>
       <div class="btn-row">
+        <a class="btn small" href="/print/list?def_id={{ d.id }}" target="_blank">打印清单</a>
         <span class="tag {{ 'info' if c.open else 'muted' }}">在办 {{ c.open }}</span>
         <span class="tag {{ 'success' if c.done else 'muted' }}">已办 {{ c.done }}</span>
         {% if request.state.user and request.state.user.role == 'admin' %}
