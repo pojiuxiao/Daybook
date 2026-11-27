@@ -4,11 +4,12 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>{{ task.title }}</h1>
+    <h1>{{ task.title }}{% if task.is_private %} <span class="tag" style="background:var(--danger-bg);color:var(--danger);font-size:13px;vertical-align:middle;">私密</span>{% endif %}</h1>
     <div class="sub">
       {{ task.code }}
       <span class="tag {{ task.status_tone }}" style="margin-left:6px;">{{ task.status_label }}</span>
       {% if task.relation == 'rectify' %}<span class="tag warning">派生整改</span>{% endif %}
+      {% if task.is_backfill %}<span class="tag teal" title="办结日期 {{ task.finish_date | d }} 早于今天，属事后补录">补录</span>{% endif %}
       {% if task.period_label %}<span class="tag teal">{{ task.period_label }} 期</span>{% endif %}
     </div>
   </div>
@@ -33,6 +34,7 @@
   <div><div class="k">责任科室</div><div class="v">{{ task.dept or '—' }}</div></div>
   <div><div class="k">责任人</div><div class="v">{{ task.owner or '—' }}</div></div>
   <div><div class="k">配合科室</div><div class="v">{{ task.co_depts or '—' }}</div></div>
+  <div><div class="k">办理科室</div><div class="v">{{ task.handle_dept or '—' }}</div></div>
   <div><div class="k">优先级</div><div class="v">{{ task.priority_label }}</div></div>
   <div><div class="k">下达日期</div><div class="v">{{ task.issue_date | d }}</div></div>
   <div><div class="k">完成时限</div>
@@ -330,14 +332,17 @@
     {% endif %}
 
     <div class="card">
+      {# 审核中（reviewing）不显示催办记录：任务已交审核方，催办无意义；退回重办后恢复 #}
+      {% set show_urge = task.status != 'reviewing' %}
+      {% set disp_logs = logs if show_urge else (logs | rejectattr('action', 'equalto', 'urge') | list) %}
       <div class="card-head">
         <h2>办理记录</h2>
-        <span class="hint">共 {{ logs | length }} 条</span>
+        <span class="hint">共 {{ disp_logs | length }} 条</span>
       </div>
-      {% if logs %}
+      {% if disp_logs %}
       <div class="timeline">
-        {% for log in logs %}
-        <div class="item {{ 'hl' if log.action in ('finish', 'derive', 'archive', 'return') else '' }}">
+        {% for log in disp_logs %}
+        <div class="item{{ ' hl' if log.action in ('finish', 'derive', 'archive', 'return') else '' }}{{ ' urge' if log.action == 'urge' else '' }}">
           <div class="when">{{ log.created_at | dt }}{% if log.operator %}　{{ log.operator }}{% endif %}</div>
           <div class="what">
             <span class="tag muted" style="font-size:11px;margin-right:6px;">{{ log.action_label }}</span>{{ log.content }}
@@ -368,23 +373,115 @@
     <div class="card">
       <div class="card-head"><h2>办理操作</h2></div>
 
+      <div style="font-size:11.5px;color:var(--text-3);margin-bottom:8px;line-height:1.6;">
+        审核模式：<b style="color:{{ 'var(--success)' if approval_mode == 'self' else 'var(--primary)' }};">
+          {{ '科室自审' if approval_mode == 'self' else '多科室严审' }}</b>
+        {% if approval_mode == 'self' %}
+        （本科室自审即可，别的科室记录可直接办结）
+        {% else %}
+        （须经相关科室督办人会签，提交人不能自审）
+        {% endif %}
+      </div>
+
+      {% if task.status == 'rejected' %}
+      <div class="flash danger" style="margin-bottom:8px;">
+        该任务已被办理科室退回：<b>{{ task.reject_reason or '（未填写理由）' }}</b>
+        {% if task.rejected_by %}　退回人：{{ task.rejected_by }}{% endif %}
+        {% if task.rejected_at %}　{{ task.rejected_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}
+      </div>
+      {% endif %}
+      {% if task.status == 'reviewing' and not approval_can_finish and approval_reason %}
+      <div class="flash warning" style="margin-bottom:8px;">{{ approval_reason }}</div>
+      {% endif %}
+      {% if task.status == 'reviewing' and approval_mode == 'strict' and approval_pending %}
+      <div class="hint" style="font-size:11.5px;color:var(--warning);margin-bottom:8px;">
+        严审会签中，待签科室：<b>{{ approval_pending | join('、') }}</b>
+      </div>
+      {% endif %}
+
       {% if next_statuses %}
       <div class="btn-row">
         {% for s in next_statuses %}
+        {% if s == 'done' and not approval_can_finish %}
+        {# 当前用户无审核资格：不显示办结按钮 #}
+        {% elif task.status == 'reviewing' and s == 'doing' %}
+        <button class="btn" type="button" data-edit="returnDlg">退回</button>
+        {% elif s == 'doing' %}
+        {# 开始办理：仅办理科室可见，责任科室只看到状态；同时是办理+责任科室自然满足 #}
+        {% if can_start %}
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="to" value="doing">
+          <button class="btn primary" type="submit">开始办理</button>
+        </form>
+        {% endif %}
+        {% elif s == 'rejected' %}
+        {# 办理科室拒收：弹窗填理由（需求2），与「开始办理」并列，仅未开始且为办理科室时显示 #}
+        {% if can_start and task.status == 'not_started' %}
+        <button class="btn danger" type="button" data-edit="rejectDlg">拒收</button>
+        {% endif %}
+        {% elif s == 'resubmit' %}
+        {# 责任科室重新提交：被办理科室退回(rejected)后，由责任科室(dept)重新发起，
+           任务回到「未开始」，办理科室方可再次「开始办理」/「拒收」；非责任科室看不到此按钮 #}
+        {% if can_resubmit %}
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="to" value="resubmit">
+          <button class="btn warning" type="submit">重新提交</button>
+        </form>
+        {% endif %}
+        {% elif s == 'reviewing' %}
+        {# 提交审核：仅办理科室可见，责任科室/配合科室是审核方，绝不该出现此按钮（否则会死锁） #}
+        {% if can_submit %}
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="to" value="reviewing">
+          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">提交审核</button>
+        </form>
+        {% endif %}
+        {% else %}
         <form method="post" action="/tasks/{{ task.id }}/status">
           <input type="hidden" name="to" value="{{ s }}">
+          {% if s == 'archived' %}
+          {% if archive_hint %}
+          <div class="hint" style="font-size:11px;margin-bottom:6px;color:var(--text-3);">{{ archive_hint }}</div>
+          {% endif %}
+          <label class="hint" title="缺责任人、阶段未办结或缺佐证、或不满归档冷却期时，勾选后可跳过检查直接归档（会留痕）"
+                 style="font-size:11px;display:flex;align-items:center;gap:4px;margin-bottom:4px;color:var(--text-3);">
+            <input type="checkbox" name="force" value="1" style="width:auto;">强制归档
+          </label>
+          {% endif %}
           <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">
-            {%- if s == 'doing' -%}{{ '退回重办' if task.status == 'reviewing' else '开始办理' }}
-            {%- elif s == 'reviewing' -%}提交审核
+            {%- if s == 'reviewing' -%}提交审核
             {%- elif s == 'done' -%}审核通过并办结
             {%- elif s == 'archived' -%}归档闭环
             {%- else -%}{{ STATUS_LABELS.get(s, s) }}{%- endif -%}
           </button>
         </form>
+        {% endif %}
         {% endfor %}
       </div>
+      {% if not can_start and task.status == 'not_started' %}
+      <div class="hint" style="margin-top:8px;color:var(--text-3);font-size:12px;">该任务由「{{ task.handle_dept or '—' }}」办理，您所在科室不是办理科室，暂不能开始办理，仅可查看状态。</div>
+      {% endif %}
+      {% if task.status == 'doing' and not can_submit %}
+      <div class="hint" style="margin-top:8px;color:var(--text-3);font-size:12px;">该任务由「{{ task.handle_dept or '—' }}」办理，您所在科室是审核方，请等待办理科室提交审核后在此审核或退回。</div>
+      {% endif %}
+      {% if approval_mode == 'self' and task.status == 'doing' and approval_can_finish %}
+      <form method="post" action="/tasks/{{ task.id }}/status" style="margin-top:8px;">
+        <input type="hidden" name="to" value="done">
+        <button class="btn" type="submit">直接办结（不走审核）</button>
+        <span class="hint" style="font-size:11px;color:var(--text-3);">自审模式：本科室记录可跳过审核直接办结</span>
+      </form>
+      {% endif %}
       {% else %}
       <div class="hint" style="color:var(--text-3);font-size:12px;">该任务已归档闭环，无可用操作。</div>
+      {% endif %}
+
+      {% if can_urge %}
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn" type="button" data-edit="urgeDlg">催办</button>
+        {% if task.urge_count %}
+        <span class="hint" style="font-size:11.5px;color:var(--warning);">已催办 {{ task.urge_count }} 次，最近：{{ task.last_urge_at | dt }}</span>
+        {% endif %}
+      </div>
       {% endif %}
 
       <form method="post" action="/tasks/{{ task.id }}/progress" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
@@ -413,14 +510,14 @@
           <div class="field">
             <label>责任科室</label>
             <select name="dept">
-              <option value="{{ task.dept }}">{{ task.dept or '沿用原任务' }}</option>
+              <option value="{{ task.dept }}" selected>{{ task.dept or '沿用原任务' }}</option>
               {% for d in depts %}{% if d != task.dept %}<option value="{{ d }}">{{ d }}</option>{% endif %}{% endfor %}
             </select>
           </div>
           <div class="field">
             <label>责任人</label>
             <select name="owner">
-              <option value="{{ task.owner }}">{{ task.owner or '沿用原任务' }}</option>
+              <option value="{{ task.owner }}" selected>{{ task.owner or '沿用原任务' }}</option>
               {% for s in staffs %}{% if s != task.owner %}<option value="{{ s }}">{{ s }}</option>{% endif %}{% endfor %}
             </select>
           </div>
@@ -597,6 +694,69 @@
 
   </div>
 </div>
+
+{# 退回弹窗：审核不通过时填写原因，并可指定退回到某个办理阶段 #}
+<dialog id="returnDlg" class="task-dlg">
+  <form method="post" action="/tasks/{{ task.id }}/status">
+    <input type="hidden" name="to" value="return">
+    <div class="dlg-head">
+      <h3>退回重办</h3>
+      <span class="tag warning">待审核</span>
+    </div>
+    <div class="field">
+      <label>退回步骤 <span style="color:var(--danger)">*</span></label>
+      <select name="return_step">
+        <option value="">退回办理中（从头重办）</option>
+        {% for p in phases %}<option value="{{ p.id }}">{{ p.name }}（{{ '已完成' if p.status == 'done' else ('进行中' if p.status == 'doing' else '待办') }}）</option>{% endfor %}
+      </select>
+      <span class="hint" style="font-size:11px;color:var(--text-3);">选某个阶段：退回后从该阶段起重办，之前已完成的阶段保留；不选：全部回到待办从头办。</span>
+    </div>
+    <div class="field">
+      <label>退回原因 <span style="color:var(--danger)">*</span></label>
+      <textarea name="return_reason" rows="3" required placeholder="必须写明退回原因，将记入办理痕迹">{{ '' }}</textarea>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn primary" type="submit">确认退回</button>
+      <button class="btn" type="button" data-close>取消</button>
+    </div>
+  </form>
+</dialog>
+
+{# 拒收弹窗：办理科室退回任务，必须填写理由（需求2） #}
+<dialog id="rejectDlg" class="task-dlg">
+  <form method="post" action="/tasks/{{ task.id }}/reject">
+    <div class="dlg-head">
+      <h3>拒收任务</h3>
+      <span class="tag danger">办理科室</span>
+    </div>
+    <div class="field">
+      <label>拒收原因 <span style="color:var(--danger)">*</span></label>
+      <textarea name="reason" rows="3" required placeholder="必须写明拒收理由，将记入办理痕迹">{{ '' }}</textarea>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn danger" type="submit">确认拒收并退回</button>
+      <button class="btn" type="button" data-close>取消</button>
+    </div>
+  </form>
+</dialog>
+
+{# 催办弹窗：责任科室人员填写催办要求，记入办理痕迹 #}
+<dialog id="urgeDlg" class="task-dlg">
+  <form method="post" action="/tasks/{{ task.id }}/urge">
+    <div class="dlg-head">
+      <h3>任务催办</h3>
+      <span class="tag warning">责任科室</span>
+    </div>
+    <div class="field">
+      <label>催办要求 / 说明 <span style="color:var(--text-3);">(选填)</span></label>
+      <textarea name="note" rows="3" placeholder="例如：请于本周内反馈办理进展，逾期将报分管领导"></textarea>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="submit">确认催办</button>
+      <button class="btn" type="button" data-close>取消</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -642,6 +802,39 @@
       set('input[name="due"]', isoPlusDays(days));
       var nameEl = dlg.querySelector('input[name="name"]');
       if (nameEl) nameEl.focus();
+    });
+  });
+</script>
+<script id="staffDeptData" type="application/json">{{ staff_dept | tojson }}</script>
+<script id="deptStaffsData" type="application/json">{{ dept_staffs | tojson }}</script>
+<script>
+  var __staffDept = {};
+  (function(){var el=document.getElementById('staffDeptData');if(el){try{__staffDept=JSON.parse(el.textContent||'{}');}catch(e){}}})();
+  var __deptStaffs = {};
+  (function(){var el=document.getElementById('deptStaffsData');if(el){try{__deptStaffs=JSON.parse(el.textContent||'{}');}catch(e){}}})();
+  window.__staffDept = __staffDept;
+  // 选科室 → 人员栏只列该科室人员（需求3）：覆盖所有弹窗内的 dept/owner 联动
+  function _tFilterOwner(ownerSel, deptVal){
+    if(!ownerSel) return;
+    Array.prototype.forEach.call(ownerSel.options, function(opt){
+      if(!opt.value) return;
+      if(opt.selected) return;  // 已选项保留（含「沿用原任务」预填项）
+      var od = (opt.getAttribute('data-dept') || __staffDept[opt.value] || '');
+      var show = !deptVal
+        || (Array.isArray(__deptStaffs[deptVal]) && __deptStaffs[deptVal].indexOf(opt.value) >= 0)
+        || od === deptVal;
+      opt.style.display = show ? '' : 'none';
+    });
+  }
+  document.querySelectorAll('dialog.task-dlg').forEach(function(dlg){
+    var deptSel = dlg.querySelector('select[name="dept"]');
+    var ownerSel = dlg.querySelector('select[name="owner"]');
+    if(!deptSel || !ownerSel) return;
+    _tFilterOwner(ownerSel, deptSel.value);
+    deptSel.addEventListener('change', function(){ _tFilterOwner(ownerSel, deptSel.value); });
+    ownerSel.addEventListener('change', function(){
+      var n = ownerSel.value;
+      if(n && __staffDept[n]){ deptSel.value = __staffDept[n]; _tFilterOwner(ownerSel, deptSel.value); }
     });
   });
 </script>

@@ -113,6 +113,18 @@ a:hover { text-decoration: underline; }
   font-size: 19px;
   font-weight: 600;
 }
+/* 超长标题不挤右侧按钮（2026-11-24 大杨）：左区允许收缩、按钮组绝不压缩 */
+.page-head > div:first-child { min-width: 0; flex: 1 1 auto; }
+.page-head > .btn-row { flex-shrink: 0; }
+/* 详情页事件标题：最多两行，超出显示省略号；完整标题鼠标悬停可见 */
+.page-head h1.doc-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .page-head .sub {
   font-size: 12px;
   color: var(--text-3);
@@ -192,7 +204,18 @@ table.grid td {
 }
 table.grid tbody tr:last-child td { border-bottom: none; }
 table.grid tbody tr:hover { background: #FBFAF7; }
-table.grid td.title-cell { font-weight: 500; }
+table.grid td.title-cell { position: relative; font-weight: 500; }
+/* 被催办角标：任务名称栏右上角红标，显示催办次数 */
+.title-cell .urge-badge {
+  position: absolute; top: 2px; right: 2px; z-index: 3;
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--danger); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  padding: 3px 6px; border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  white-space: nowrap; cursor: default;
+}
+.title-cell .urge-badge::before { content: "📢"; font-size: 9px; }
 /* 事件重要程度：标题底色（重要=黄，紧急=红）；事件拆出的任务沿用同一底色 */
 table.grid td.title-cell.imp-important { background: var(--warning-bg); }
 table.grid td.title-cell.imp-urgent { background: var(--danger-bg); }
@@ -287,6 +310,24 @@ table.grid td.actions a:last-child { margin-right: 0; }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* ---------------------------------------------------------------- 双栏穿梭框（指定可见用户） */
+.shuttle { display: flex; align-items: stretch; gap: 10px; }
+.shuttle-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.shuttle-cap { font-size: 12px; color: var(--text-3); }
+.shuttle-filter {
+  width: 100%; padding: 6px 8px; font-size: 13px;
+  border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface);
+}
+.shuttle-list {
+  width: 100%; height: 210px; padding: 4px;
+  border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface);
+  font-size: 13px;
+}
+.shuttle-list option { padding: 3px 6px; border-radius: 4px; }
+.shuttle-list option:hover { background: var(--surface-2); }
+.shuttle-btns { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-top: 18px; }
+.shuttle-btns .btn { width: 40px; padding: 6px 0; font-size: 16px; line-height: 1; }
 
 /* ---------------------------------------------------------------- 表单 */
 
@@ -435,6 +476,9 @@ textarea { resize: vertical; min-height: 68px; }
   border: 2px solid var(--border-2);
 }
 .timeline .item.hl::before { border-color: var(--info); }
+.timeline .item.urge .what { color: var(--danger); font-weight: 600; }
+.timeline .item.urge::before { border-color: var(--danger); }
+.timeline .item.urge .tag { background: var(--danger-bg); color: var(--danger); }
 .timeline .when { font-size: 11px; color: var(--text-3); }
 .timeline .what { font-size: 13px; }
 .timeline .who { font-size: 11px; color: var(--text-3); }
@@ -454,26 +498,26 @@ textarea { resize: vertical; min-height: 68px; }
 /* 拆解行 */
 .split-row {
   display: grid;
-  /* 序号 标题 任务类型 责任科室 责任人 时限 优先级 交付物 删除 */
-  grid-template-columns: 22px 2fr 1.3fr 0.95fr 0.9fr 128px 74px 1.4fr 28px;
+  /* 序号 标题 责任科室 责任人 办理科室 时限 优先级 交付物 删除 */
+  grid-template-columns: 22px 2fr 0.95fr 0.9fr 0.95fr 128px 74px 1.4fr 28px;
   gap: 8px;
   align-items: center;
   margin-bottom: 8px;
 }
-.split-row .c-type-hint {
+/* 任务内容：行内排不下，独占一行铺满整行 */
+.split-row .c-content {
   grid-column: 1 / -1;
-  font-size: 11.5px;
-  color: var(--text-3);
-  line-height: 1.6;
-  margin-top: -2px;
+  resize: vertical;
+  min-height: 34px;
+  line-height: 1.55;
+  font-family: inherit;
 }
-.split-row .c-type-hint b { font-weight: 500; color: var(--text-2); }
 .split-row .idx {
   font-size: 12px;
   color: var(--text-3);
   text-align: center;
 }
-.split-row input, .split-row select { font-size: 12.5px; padding: 6px 8px; }
+.split-row input, .split-row select, .split-row textarea { font-size: 12.5px; padding: 6px 8px; }
 .split-row .del {
   border: none;
   background: none;
@@ -703,5 +747,5 @@ dialog.task-dlg .dlg-foot {
   .two-col > .col-side { flex: 1 1 auto; width: 100%; }
   .detail-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split-row { grid-template-columns: 22px 1fr 1fr 28px; }
-  .split-row .c-dept, .split-row .c-owner, .split-row .c-due, .split-row .c-prio, .split-row .c-deliv, .split-row .c-type { grid-column: span 1; }
+  .split-row .c-dept, .split-row .c-owner, .split-row .c-due, .split-row .c-prio, .split-row .c-deliv { grid-column: span 1; }
 }

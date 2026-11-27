@@ -76,7 +76,7 @@ if not sdb.query(User).filter_by(username="viewer").first():
 p = User(username="editor", display_name="特权用户", password_hash=hash_password("e123"), role="privileged", active=True)
 sdb.add(p)
 sdb.flush()
-sdb.add(UserPerm(user_id=p.id, perm="depts"))  # 仅授权「科室维护」
+sdb.add(UserPerm(user_id=p.id, perm="depts"))  # 老权限码「科室维护」（2026-10-26 已并入 staffs）
 sdb.commit()
 sdb.close()
 
@@ -119,7 +119,10 @@ check("管理员进用户管理", r.status_code == 200)
 r = c.get("/admin/system", follow_redirects=False)
 check("管理员进系统运维", r.status_code == 200)
 r = c.get("/admin/depts", follow_redirects=False)
-check("管理员进科室管理", r.status_code == 200)
+# 2026-10-26：科室并入人员页，老地址改为 303 跳转（旧书签仍可用）
+check("管理员进科室管理(跳转到人员与科室)",
+      r.status_code == 303 and "/admin/staffs?tab=depts" in str(r.headers.get("location", "")),
+      r.headers.get("location"))
 
 # ================================================================ 3. 普通用户
 
@@ -137,19 +140,25 @@ check("普通用户进用户管理被拦", r.status_code == 303 and str(r.header
 
 # ================================================================ 4. 特权用户（仅科室）
 
-section("特权用户（仅授权科室维护）")
+section("特权用户（仅授权科室维护 → 已合并为「人员与科室」）")
 c = client()
 do_login(c, "editor", "e123")
 r = c.get("/", follow_redirects=False)
 check("特权用户前台可访问", r.status_code == 200)
 r = c.get("/admin", follow_redirects=False)
 check("特权用户进后台概况", r.status_code == 200, r.status_code)
-r = c.get("/admin/depts", follow_redirects=False)
-check("特权用户进已授权模块(科室)", r.status_code == 200)
+# 老库里的 depts 授权，读取时折算成 staffs：合并后不会把人挡在外面
 r = c.get("/admin/staffs", follow_redirects=False)
-check("特权用户进未授权模块(人员)被拦", r.status_code == 303 and str(r.headers.get("location")) == "/admin", r.headers.get("location"))
+check("特权用户持旧 depts 授权可进人员与科室", r.status_code == 200, r.status_code)
+r = c.get("/admin/staffs?tab=depts", follow_redirects=False)
+check("特权用户可进科室标签", r.status_code == 200, r.status_code)
+r = c.get("/admin/depts", follow_redirects=False)
+check("特权用户老科室地址正常跳转", r.status_code == 303 and "/admin/staffs?tab=depts" in str(r.headers.get("location", "")))
+# 未授权的其它模块仍要拦（用字典维护举例）
+r = c.get("/admin/dicts", follow_redirects=False)
+check("特权用户进未授权模块(字典)被拦", r.status_code == 303 and str(r.headers.get("location")) == "/admin", r.headers.get("location"))
 # POST 也要拦：未授权模块写操作
-r = c.post("/admin/staffs/create", data={"name": "测试科"}, follow_redirects=False)
+r = c.post("/admin/dicts/create", data={"kind": "secrecy", "label": "测试X"}, follow_redirects=False)
 check("特权用户未授权模块POST被拦", r.status_code == 303)
 # 已授权模块写操作放行
 r = c.post("/admin/depts/create", data={"name": "测试科X"}, follow_redirects=False)

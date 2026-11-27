@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin, require_backend, require_perm
 from app.database import get_db
+from app.qparams import qint
 from app.models import (
     DICT_FIXED_NOTE,
     DICT_KINDS,
@@ -29,13 +30,19 @@ from app.models import (
     ROLE_CHOICES,
     Department,
     DictItem,
+    OpLog,
+    OP_ACTION_LABELS,
+    OP_ENTITY_LABELS,
     Staff,
     TaskTypeStep,
     User,
     UserPerm,
     USER_ROLE_CHOICES,
+    USER_ROLE_LABELS,
 )
 from app.services import admin_service as adm
+from app.services import ai_token_service as aits
+from app.services import oplog
 from app.services import restore_service as rst
 from app.services import upgrade_service as upg
 from app.services import version_service as ver
@@ -76,6 +83,11 @@ def _as_int(value: str, default: int = 0) -> int:
 
 
 def _back(url: str, ok: str = "", err: str = "") -> RedirectResponse:
+    # 支持 url 里带 #锚点：提示参数要拼在锚点前面，否则 ?ok= 会被当成锚点的一部分丢掉
+    frag = ""
+    if "#" in url:
+        url, frag = url.split("#", 1)
+        frag = "#" + frag
     if ok or err:
         bits = []
         if ok:
@@ -83,7 +95,40 @@ def _back(url: str, ok: str = "", err: str = "") -> RedirectResponse:
         if err:
             bits.append("err=" + quote(err))
         url = url + ("&" if "?" in url else "?") + "&".join(bits)
-    return RedirectResponse(url, status_code=303)
+    return RedirectResponse(url + frag, status_code=303)
+
+
+def _staff_back(dept: str = "", kw: str = "", sel: int = 0,
+               ok: str = "", err: str = "") -> RedirectResponse:
+    """人员页改完回跳：保留当前的科室筛选 / 搜索 / 选中高亮，不弹回「全部人员」。
+
+    dept 可能是 '__none__'（未指定科室筛选态），必须保留，不能当成空。
+    """
+    base = "/admin/staffs"
+    q = []
+    if dept:
+        q.append("dept=" + quote(str(dept)))
+    if kw:
+        q.append("kw=" + quote(str(kw)))
+    if sel:
+        q.append("sid=" + str(sel))
+    if q:
+        base += "?" + "&".join(q)
+    return _back(base, ok=ok, err=err)
+
+
+def _op_user(request: Request, db: Session) -> str:
+    """审计日志的操作人：登录用户名，取不到就留空（后台全部路由都要求登录）。"""
+    u = get_current_user(request, db)
+    return u.username if u else ""
+
+
+def _staff_label(db: Session, staff_id) -> str:
+    """把 staff_id 变成人看得懂的名字，用于审计日志的前后值对比。"""
+    if not staff_id:
+        return "（未关联）"
+    s = db.get(Staff, staff_id)
+    return s.name if s else f"（已删除 #{staff_id}）"
 
 
 @router.get("")
@@ -103,26 +148,28 @@ def index(request: Request, db: Session = Depends(get_db), ok: str = "", err: st
 
 
 # ================================================================ 科室
+# 2026-10-26 起科室并入「人员与科室」页（第二个标签），导航里不再单列。
+# 老地址 /admin/depts 保留为跳转，书签和旧文档链接不失效。
 
-@router.get("/depts", dependencies=[Depends(require_perm("depts"))])
-def depts(request: Request, db: Session = Depends(get_db), ok: str = "", err: str = ""):
-    return templates.TemplateResponse(
-        request,
-        "admin/depts.html",
-        {"nav": "depts", "rows": adm.list_depts(db), "ok": ok, "err": err},
-    )
+DEPT_TAB_URL = "/admin/staffs?tab=depts"
 
 
-@router.post("/depts/create", dependencies=[Depends(require_perm("depts"))])
+@router.get("/depts", dependencies=[Depends(require_perm("staffs"))])
+def depts(ok: str = "", err: str = ""):
+    """科室页已并入人员管理，这里只做跳转（保留旧书签、旧表单回跳）。"""
+    return _back(DEPT_TAB_URL, ok=ok, err=err)
+
+
+@router.post("/depts/create", dependencies=[Depends(require_perm("staffs"))])
 def dept_create(name: str = Form(""), db: Session = Depends(get_db)):
     try:
         d = adm.create_dept(db, name)
-        return _back("/admin/depts", ok=f"已新增科室「{d.name}」。")
+        return _back(DEPT_TAB_URL, ok=f"已新增科室「{d.name}」。")
     except adm.AdminError as e:
-        return _back("/admin/depts", err=str(e))
+        return _back(DEPT_TAB_URL, err=str(e))
 
 
-@router.post("/depts/{did}/update", dependencies=[Depends(require_perm("depts"))])
+@router.post("/depts/{did}/update", dependencies=[Depends(require_perm("staffs"))])
 def dept_update(
     did: int,
     name: str = Form(""),
@@ -131,49 +178,52 @@ def dept_update(
 ):
     dept = db.get(Department, did)
     if not dept:
-        return _back("/admin/depts", err="科室不存在。")
+        return _back(DEPT_TAB_URL, err="科室不存在。")
     try:
         synced = adm.update_dept(db, dept, name, sync_history=bool(sync_history))
         tip = f"科室已改名为「{dept.name}」。"
         if sync_history:
             tip += f" 同步更新了 {synced} 条历史记录。"
-        return _back("/admin/depts", ok=tip)
+        return _back(DEPT_TAB_URL, ok=tip)
     except adm.AdminError as e:
-        return _back("/admin/depts", err=str(e))
+        return _back(DEPT_TAB_URL, err=str(e))
 
 
-@router.post("/depts/{did}/toggle", dependencies=[Depends(require_perm("depts"))])
+@router.post("/depts/{did}/toggle", dependencies=[Depends(require_perm("staffs"))])
 def dept_toggle(did: int, db: Session = Depends(get_db)):
     dept = db.get(Department, did)
     if not dept:
-        return _back("/admin/depts", err="科室不存在。")
-    adm.toggle_dept(db, dept)
+        return _back(DEPT_TAB_URL, err="科室不存在。")
+    try:
+        adm.toggle_dept(db, dept)
+    except adm.AdminError as e:
+        return _back(DEPT_TAB_URL, err=str(e))
     return _back(
-        "/admin/depts",
+        DEPT_TAB_URL,
         ok=f"科室「{dept.name}」已{'启用' if dept.active else '停用'}。"
         + ("" if dept.active else "（不再出现在新任务的下拉框里，历史记录不受影响）"),
     )
 
 
-@router.post("/depts/{did}/move", dependencies=[Depends(require_perm("depts"))])
+@router.post("/depts/{did}/move", dependencies=[Depends(require_perm("staffs"))])
 def dept_move(did: int, delta: int = Form(0), db: Session = Depends(get_db)):
     dept = db.get(Department, did)
     if dept:
         adm.move_dept(db, dept, -1 if delta < 0 else 1)
-    return _back("/admin/depts")
+    return _back(DEPT_TAB_URL)
 
 
-@router.post("/depts/{did}/delete", dependencies=[Depends(require_perm("depts"))])
+@router.post("/depts/{did}/delete", dependencies=[Depends(require_perm("staffs"))])
 def dept_delete(did: int, db: Session = Depends(get_db)):
     dept = db.get(Department, did)
     if not dept:
-        return _back("/admin/depts", err="科室不存在。")
+        return _back(DEPT_TAB_URL, err="科室不存在。")
     try:
         name = dept.name
         adm.delete_dept(db, dept)
-        return _back("/admin/depts", ok=f"已删除科室「{name}」。")
+        return _back(DEPT_TAB_URL, ok=f"已删除科室「{name}」。")
     except adm.AdminError as e:
-        return _back("/admin/depts", err=str(e))
+        return _back(DEPT_TAB_URL, err=str(e))
 
 
 # ================================================================ 人员
@@ -185,19 +235,51 @@ def staffs(
     ok: str = "",
     err: str = "",
     dept: str = "",
+    tab: str = "staffs",
+    kw: str = "",
+    sid: str = "",
 ):
-    rows = adm.list_staffs(db)
-    if dept:
+    """人员与科室（2026-10-26 合并）：一个页面两个标签，权限点也合成一个。
+
+    人员标签 2026-10-26 改成「左科室树 + 右人员表」，跟医院 HIS 的习惯对齐：
+    - dept：左树点中的科室；`__none__` 表示「未指定科室」（空串在 query 里等于不筛选）
+    - kw：姓名/电话模糊搜；只影响右表和树的计数，不影响左树全貌
+    - sid：右表要高亮的那一行（从树里点人名过来的）
+    """
+    all_rows = adm.list_staffs(db)
+    kw = (kw or "").strip()
+    rows = all_rows
+    if kw:
+        low = kw.lower()
+        rows = [
+            r
+            for r in rows
+            if low in (r["staff"].name or "").lower()
+            or low in (r["staff"].phone or "").lower()
+        ]
+    if dept == "__none__":
+        rows = [r for r in rows if not (r["staff"].dept or "").strip()]
+    elif dept:
         rows = [r for r in rows if r["staff"].dept == dept]
+
     return templates.TemplateResponse(
         request,
         "admin/staffs.html",
         {
             "nav": "staffs",
+            "tab": "depts" if tab == "depts" else "staffs",
             "rows": rows,
+            "staff_total": len(all_rows),
+            "tree": adm.staffs_tree(db, kw=kw, rows=all_rows),
+            "staff_accounts": adm.staff_accounts(db),
+            "kw": kw,
+            "sel": int(sid) if sid.isdigit() else 0,
+            # 科室标签的数据源（原 /admin/depts 的 rows）
+            "dept_rows": adm.list_depts(db),
             "depts": adm.dept_names(db),
             "all_depts": adm.dept_names(db, only_active=False),
             "roles": ROLE_CHOICES,
+            "role_labels": dict(ROLE_CHOICES),
             "dept": dept,
             "ok": ok,
             "err": err,
@@ -211,13 +293,15 @@ def staff_create(
     dept: str = Form(""),
     role: str = Form("handler"),
     phone: str = Form(""),
+    back_dept: str = Form(""),
+    back_kw: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
         s = adm.create_staff(db, name, dept, role, phone)
-        return _back("/admin/staffs", ok=f"已新增人员「{s.name}」。")
+        return _staff_back(back_dept, back_kw, ok=f"已新增人员「{s.name}」。")
     except adm.AdminError as e:
-        return _back("/admin/staffs", err=str(e))
+        return _staff_back(back_dept, back_kw, err=str(e))
 
 
 @router.post("/staffs/{sid}/update", dependencies=[Depends(require_perm("staffs"))])
@@ -228,11 +312,14 @@ def staff_update(
     role: str = Form("handler"),
     phone: str = Form(""),
     sync_history: str = Form(""),
+    back_dept: str = Form(""),
+    back_kw: str = Form(""),
+    back_sel: str = Form(""),
     db: Session = Depends(get_db),
 ):
     staff = db.get(Staff, sid)
     if not staff:
-        return _back("/admin/staffs", err="人员不存在。")
+        return _staff_back(back_dept, back_kw, err="人员不存在。")
     try:
         synced = adm.update_staff(
             db, staff, name, dept, role, phone, sync_history=bool(sync_history)
@@ -240,53 +327,80 @@ def staff_update(
         tip = f"人员「{staff.name}」已更新。"
         if sync_history and synced:
             tip += f" 同步更新了 {synced} 条历史记录。"
-        return _back("/admin/staffs", ok=tip)
+        sel = int(back_sel) if back_sel.isdigit() else 0
+        return _staff_back(back_dept, back_kw, sel=sel, ok=tip)
     except adm.AdminError as e:
-        return _back("/admin/staffs", err=str(e))
+        sel = int(back_sel) if back_sel.isdigit() else 0
+        return _staff_back(back_dept, back_kw, sel=sel, err=str(e))
 
 
 @router.post("/staffs/{sid}/toggle", dependencies=[Depends(require_perm("staffs"))])
-def staff_toggle(sid: int, db: Session = Depends(get_db)):
+def staff_toggle(
+    sid: int,
+    back_dept: str = Form(""),
+    back_kw: str = Form(""),
+    back_sel: str = Form(""),
+    db: Session = Depends(get_db),
+):
     staff = db.get(Staff, sid)
     if not staff:
-        return _back("/admin/staffs", err="人员不存在。")
+        return _staff_back(back_dept, back_kw, err="人员不存在。")
     adm.toggle_staff(db, staff)
-    return _back(
-        "/admin/staffs",
+    sel = int(back_sel) if back_sel.isdigit() else 0
+    return _staff_back(
+        back_dept, back_kw, sel=sel,
         ok=f"「{staff.name}」已{'启用' if staff.active else '停用'}。"
         + ("" if staff.active else "（不再出现在下拉框里，其历史任务与办理记录保留）"),
     )
 
 
 @router.post("/staffs/{sid}/delete", dependencies=[Depends(require_perm("staffs"))])
-def staff_delete(sid: int, db: Session = Depends(get_db)):
+def staff_delete(
+    sid: int,
+    back_dept: str = Form(""),
+    back_kw: str = Form(""),
+    db: Session = Depends(get_db),
+):
     staff = db.get(Staff, sid)
     if not staff:
-        return _back("/admin/staffs", err="人员不存在。")
+        return _staff_back(back_dept, back_kw, err="人员不存在。")
     try:
         name = staff.name
         adm.delete_staff(db, staff)
-        return _back("/admin/staffs", ok=f"已删除人员「{name}」。")
+        return _staff_back(back_dept, back_kw, ok=f"已删除人员「{name}」。")
     except adm.AdminError as e:
-        return _back("/admin/staffs", err=str(e))
+        return _staff_back(back_dept, back_kw, err=str(e))
 
 
 # ================================================================ 字典
 
 @router.get("/dicts", dependencies=[Depends(require_perm("dicts"))])
-def dicts(request: Request, db: Session = Depends(get_db), ok: str = "", err: str = ""):
+def dicts(
+    request: Request,
+    db: Session = Depends(get_db),
+    ok: str = "",
+    err: str = "",
+    sel: str = "",
+):
+    """字典维护。sel=选中的取值 id —— 右栏在该分类下显示它的编辑表单，
+    没选中就显示「新增」。左表格只读，不堆按钮。
+
+    参数用 str + qint：空串（?sel=）不能直接声明 int|None，FastAPI 会判 422。
+    """
+    sel_id = qint(sel)
     grouped = []
     for kind, name, desc in DICT_KINDS:
         items = adm.list_dict_items(db, kind)
+        # 键名不能叫 items —— Jinja 里 g.items 会解析成 dict 的 items 方法
+        entries = [{"item": it, "refs": adm.dict_item_refs(db, it)} for it in items]
         grouped.append(
             {
                 "kind": kind,
                 "name": name,
                 "desc": desc,
-                # 键名不能叫 items —— Jinja 里 g.items 会解析成 dict 的 items 方法
-                "entries": [
-                    {"item": it, "refs": adm.dict_item_refs(db, it)} for it in items
-                ],
+                "entries": entries,
+                # 选中项只可能出现在它自己所属的分类里，其它分类照旧显示新增表单
+                "selected": next((e for e in entries if e["item"].id == sel_id), None),
             }
         )
     return templates.TemplateResponse(
@@ -296,6 +410,7 @@ def dicts(request: Request, db: Session = Depends(get_db), ok: str = "", err: st
             "nav": "dicts",
             "grouped": grouped,
             "fixed_note": DICT_FIXED_NOTE,
+            "sel_id": sel_id,
             "ok": ok,
             "err": err,
         },
@@ -313,9 +428,10 @@ def dict_create(
 ):
     try:
         adm.create_dict_item(db, kind, label, code, bool(is_default), remark)
-        return _back("/admin/dicts", ok=f"已新增取值「{label}」。")
+        # 新增完回到该分类：不选中任何项，右栏还是新增表单，方便连着加
+        return _back(f"/admin/dicts#k-{kind}", ok=f"已新增取值「{label}」。")
     except adm.AdminError as e:
-        return _back("/admin/dicts", err=str(e))
+        return _back(f"/admin/dicts#k-{kind}", err=str(e))
 
 
 @router.post("/dicts/{iid}/update", dependencies=[Depends(require_perm("dicts"))])
@@ -337,9 +453,10 @@ def dict_update(
         tip = f"取值「{item.label}」已更新。"
         if sync_history and synced:
             tip += f" 同步更新了 {synced} 条事件。"
-        return _back("/admin/dicts", ok=tip)
+        # 保存后仍停在这一条上，方便接着改
+        return _back(f"/admin/dicts?sel={item.id}#k-{item.kind}", ok=tip)
     except adm.AdminError as e:
-        return _back("/admin/dicts", err=str(e))
+        return _back(f"/admin/dicts?sel={item.id}#k-{item.kind}", err=str(e))
 
 
 @router.post("/dicts/{iid}/default", dependencies=[Depends(require_perm("dicts"))])
@@ -348,7 +465,10 @@ def dict_default(iid: int, db: Session = Depends(get_db)):
     if not item:
         return _back("/admin/dicts", err="字典项不存在。")
     adm.set_dict_default(db, item)
-    return _back("/admin/dicts", ok=f"已把「{item.label}」设为新建表单的默认选中项。")
+    return _back(
+        f"/admin/dicts?sel={item.id}#k-{item.kind}",
+        ok=f"已把「{item.label}」设为新建表单的默认选中项。",
+    )
 
 
 @router.post("/dicts/{iid}/toggle", dependencies=[Depends(require_perm("dicts"))])
@@ -358,16 +478,25 @@ def dict_toggle(iid: int, db: Session = Depends(get_db)):
         return _back("/admin/dicts", err="字典项不存在。")
     adm.toggle_dict_item(db, item)
     return _back(
-        "/admin/dicts", ok=f"取值「{item.label}」已{'启用' if item.active else '停用'}。"
+        f"/admin/dicts?sel={item.id}#k-{item.kind}",
+        ok=f"取值「{item.label}」已{'启用' if item.active else '停用'}。",
     )
 
 
 @router.post("/dicts/{iid}/move", dependencies=[Depends(require_perm("dicts"))])
-def dict_move(iid: int, delta: int = Form(0), db: Session = Depends(get_db)):
+def dict_move(
+    iid: int,
+    delta: int = Form(0),
+    sel: str = Form(""),
+    db: Session = Depends(get_db),
+):
     item = db.get(DictItem, iid)
-    if item:
-        adm.move_dict_item(db, item, -1 if delta < 0 else 1)
-    return _back("/admin/dicts")
+    if not item:
+        return _back("/admin/dicts", err="字典项不存在。")
+    adm.move_dict_item(db, item, -1 if delta < 0 else 1)
+    # 正在看某一条时调顺序，别把人从选中状态里踢出去
+    keep = qint(sel) or item.id
+    return _back(f"/admin/dicts?sel={keep}#k-{item.kind}")
 
 
 @router.post("/dicts/{iid}/delete", dependencies=[Depends(require_perm("dicts"))])
@@ -377,10 +506,12 @@ def dict_delete(iid: int, db: Session = Depends(get_db)):
         return _back("/admin/dicts", err="字典项不存在。")
     try:
         label = item.label
+        kind = item.kind
         adm.delete_dict_item(db, item)
-        return _back("/admin/dicts", ok=f"已删除取值「{label}」。")
+        # 删掉了就没有选中项了，回该分类的新增状态
+        return _back(f"/admin/dicts#k-{kind}", ok=f"已删除取值「{label}」。")
     except adm.AdminError as e:
-        return _back("/admin/dicts", err=str(e))
+        return _back(f"/admin/dicts?sel={iid}#k-{item.kind}", err=str(e))
 
 
 # ================================================================ 任务类型与固定步骤
@@ -582,6 +713,71 @@ def step_delete(tid: int, sid: int, db: Session = Depends(get_db)):
         return _back(f"/admin/types/{tid}", err=str(e))
 
 
+# ================================================================ AI 助手密钥
+
+
+def _new_token_id(raw) -> int | None:
+    try:
+        return int(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+
+
+@router.get("/ai-tokens", dependencies=[Depends(require_perm("system"))])
+def ai_tokens(request: Request, db: Session = Depends(get_db), ok: str = "", err: str = ""):
+    """管理员视图：查看/签发/撤销所有人的 AI 密钥。"""
+    plain = aits.reveal(_new_token_id(request.query_params.get("new")))
+    return templates.TemplateResponse(
+        request,
+        "admin/ai_tokens.html",
+        {
+            "nav": "ai_tokens",
+            "rows": aits.list_tokens(db),
+            "users": db.query(User).order_by(User.username).all(),
+            "plaintext": plain,
+            "self_service": False,
+            "ok": ok,
+            "err": err,
+        },
+    )
+
+
+@router.post("/ai-tokens/create", dependencies=[Depends(require_perm("system"))])
+def ai_token_create(
+    request: Request,
+    user_id: int = Form(0),
+    name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        rec = aits.issue(db, user_id, name)
+    except ValueError as exc:
+        return _back("/admin/ai-tokens", err=str(exc))
+    oplog.log(
+        db, entity="ai_token", entity_id=rec.id, entity_label=name or "AI 密钥",
+        action="create", summary=f"为 {rec.user.username} 签发 AI 密钥",
+        detail=f"前缀 {rec.prefix}", operator=_op_user(request, db),
+    )
+    db.commit()  # oplog.log 不 commit，跟随调用方事务
+    return _back(
+        f"/admin/ai-tokens?new={rec.id}", ok="密钥已生成，请在下方复制（只显示一次）"
+    )
+
+
+@router.post("/ai-tokens/{tid}/revoke", dependencies=[Depends(require_perm("system"))])
+def ai_token_revoke(
+    tid: int, request: Request, db: Session = Depends(get_db)
+):
+    if aits.revoke(db, tid):
+        oplog.log(
+            db, entity="ai_token", entity_id=tid, entity_label="AI 密钥",
+            action="revoke", summary="撤销 AI 密钥", operator=_op_user(request, db),
+        )
+        db.commit()  # oplog.log 不 commit，跟随调用方事务
+        return _back("/admin/ai-tokens", ok="密钥已撤销，下一次 MCP 调用立即失效")
+    return _back("/admin/ai-tokens", err="找不到该密钥或它已被撤销")
+
+
 # ================================================================ 系统运维
 
 @router.get("/system", dependencies=[Depends(require_perm("system"))])
@@ -611,10 +807,21 @@ def system(
             "verinfo": ver.version_info(),
             "dbmigrate": dbmig.status(),
             "free_space": rst.free_space_human(),
+            "approval_mode": adm.get_approval_mode(db),
             "ok": ok,
             "err": err,
         },
     )
+
+
+@router.post("/system/approval-mode", dependencies=[Depends(require_perm("system"))])
+def system_approval_mode(mode: str = Form(""), db: Session = Depends(get_db)):
+    """切换审核模式：self=科室自审（别的科室仅记录）；strict=多科室真实审核会签。"""
+    if mode not in ("self", "strict"):
+        return _back("/admin/system", err="审核模式只能是 self 或 strict")
+    adm.set_approval_mode(db, mode)
+    label = "科室自审" if mode == "self" else "多科室严审"
+    return _back("/admin/system", ok=f"审核模式已切换为「{label}」")
 
 
 @router.post("/system/db-migrate/run", dependencies=[Depends(require_perm("system"))])
@@ -1039,6 +1246,9 @@ def users_list(request: Request, db: Session = Depends(get_db), ok: str = "", er
             "roles": USER_ROLE_CHOICES,
             "perms": PERM_CODES,
             "perm_labels": PERM_LABELS,
+            # 新建账号时选「关联人员」：只列启用中的人；已被占用的置灰标注
+            "staff_opts": adm.staff_options(db),
+            "unlinked": sum(1 for u in rows if not u.staff_id),
             "ok": ok,
             "err": err,
         },
@@ -1047,10 +1257,12 @@ def users_list(request: Request, db: Session = Depends(get_db), ok: str = "", er
 
 @router.post("/users/create", dependencies=[Depends(require_admin)])
 def users_create(
+    request: Request,
     username: str = Form(""),
     display_name: str = Form(""),
     password: str = Form(""),
     role: str = Form("user"),
+    staff_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     from app.auth import hash_password
@@ -1071,10 +1283,35 @@ def users_create(
         active=True,
     )
     db.add(u)
-    db.commit()
+    db.flush()  # 先拿到 id，绑定校验里要排除自己
+    link_tip = ""
+    if (staff_id or "").strip():
+        try:
+            link_tip = " " + adm.set_user_staff(db, u, staff_id)
+        except adm.AdminError as e:
+            db.rollback()
+            return _back("/admin/users", err=f"创建已取消：{e}")
+    # 没填显示名时，用关联人员的姓名当显示名（比一串拼音用户名友好）
+    if not display_name and u.staff:
+        u.display_name = u.staff.name
     from app.models import USER_ROLE_LABELS
 
-    return _back("/admin/users", ok=f"已创建用户「{username}」（{USER_ROLE_LABELS.get(role, role)}）。")
+    oplog.log(
+        db,
+        entity="user",
+        entity_id=u.id,
+        entity_label=u.username,
+        action="create",
+        summary=f"新建账号「{u.username}」（{USER_ROLE_LABELS.get(role, role)}）",
+        detail=f"关联人员：{_staff_label(db, u.staff_id)}",
+        operator=_op_user(request, db),
+    )
+    db.commit()
+
+    return _back(
+        "/admin/users",
+        ok=f"已创建用户「{username}」（{USER_ROLE_LABELS.get(role, role)}）。{link_tip}".strip(),
+    )
 
 
 @router.get("/users/{uid}", dependencies=[Depends(require_admin)])
@@ -1095,6 +1332,8 @@ def users_edit(
             "perms": PERM_CODES,
             "perm_labels": PERM_LABELS,
             "owned": owned,
+            # 改号时连停用的人员也列出来（已绑定的停用人员必须仍能显示/保留）
+            "staff_opts": adm.staff_options(db, include_inactive=True),
             "ok": ok,
             "err": err,
         },
@@ -1108,6 +1347,7 @@ def users_update(
     display_name: str = Form(""),
     role: str = Form("user"),
     password: str = Form(""),
+    staff_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     from app.auth import hash_password
@@ -1116,6 +1356,12 @@ def users_update(
     u = db.get(User, uid)
     if not u:
         return _back("/admin/users", err="用户不存在。")
+    # 改之前先记旧值：审计要的是"显示名：张三 → 李四 / 角色：普通 → 特权"
+    before = {
+        "display_name": u.display_name,
+        "role": u.role,
+        "staff": _staff_label(db, u.staff_id),
+    }
     if role not in ("admin", "privileged", "user"):
         role = u.role
     cur = get_current_user(request, db)
@@ -1128,20 +1374,70 @@ def users_update(
     u.role = role
     if password:
         u.password_hash = hash_password(password)
+    link_tip = ""
+    try:
+        link_tip = " " + adm.set_user_staff(db, u, staff_id)
+    except adm.AdminError as e:
+        db.rollback()
+        return _back(f"/admin/users/{uid}", err=f"基本信息已丢弃，未保存：{e}")
+
+    after = {
+        "display_name": u.display_name,
+        "role": u.role,
+        "staff": _staff_label(db, u.staff_id),
+    }
+    changed_fields = oplog.diff_fields(
+        before, after, {"display_name": "显示名", "role": "角色", "staff": "关联人员"}
+    )
+    bits = [changed_fields] if changed_fields else []
+    if password:
+        bits.append("重置了登录密码")
+    detail = "；".join(bits)
+    if detail:
+        oplog.log(
+            db,
+            entity="user",
+            entity_id=u.id,
+            entity_label=u.username,
+            action="reset" if password and not changed_fields else "update",
+            summary=f"修改账号「{u.username}」",
+            detail=detail,
+            operator=_op_user(request, db),
+        )
     db.commit()
-    return _back(f"/admin/users/{uid}", ok="已保存。")
+    return _back(f"/admin/users/{uid}", ok=f"已保存。{link_tip}".strip())
 
 
 @router.post("/users/{uid}/perms", dependencies=[Depends(require_admin)])
-def users_perms(uid: int, perms: list[str] = Form([]), db: Session = Depends(get_db)):
+def users_perms(
+    uid: int,
+    request: Request,
+    perms: list[str] = Form([]),
+    db: Session = Depends(get_db),
+):
     u = db.get(User, uid)
     if not u:
         return _back("/admin/users", err="用户不存在。")
+    old_perms = sorted(p.perm for p in u.perms)
     db.query(UserPerm).filter_by(user_id=u.id).delete()
     if u.role == "privileged":
         valid = [p for p in perms if p in PERM_CODES]
         for p in valid:
             db.add(UserPerm(user_id=u.id, perm=p))
+
+        def _labels(codes):
+            return "、".join(PERM_LABELS.get(c, c) for c in codes) or "（无）"
+
+        oplog.log(
+            db,
+            entity="user",
+            entity_id=u.id,
+            entity_label=u.username,
+            action="perms",
+            summary=f"更新授权（{len(valid)} 个模块）",
+            detail=f"后台模块：{_labels(old_perms)} → {_labels(sorted(valid))}",
+            operator=_op_user(request, db),
+        )
         db.commit()
         return _back(f"/admin/users/{uid}", ok=f"已更新授权（{len(valid)} 个模块）。")
     db.commit()
@@ -1157,6 +1453,15 @@ def users_toggle(uid: int, request: Request, db: Session = Depends(get_db)):
     if cur and u.id == cur.id:
         return _back("/admin/users", err="不能停用/启用自己。")
     u.active = not u.active
+    oplog.log(
+        db,
+        entity="user",
+        entity_id=u.id,
+        entity_label=u.username,
+        action="toggle",
+        summary=f"{'启用' if u.active else '停用'}账号「{u.username}」",
+        operator=_op_user(request, db),
+    )
     db.commit()
     return _back(
         "/admin/users",
@@ -1177,7 +1482,53 @@ def users_delete(uid: int, request: Request, db: Session = Depends(get_db)):
         if admins <= 1:
             return _back("/admin/users", err="至少保留一个管理员，不能删除最后的管理员。")
     name = u.username
+    oplog.log(
+        db,
+        entity="user",
+        entity_id=u.id,
+        entity_label=name,
+        action="delete",
+        summary=f"删除账号「{name}」（{USER_ROLE_LABELS.get(u.role, u.role)}）",
+        detail=f"关联人员：{_staff_label(db, u.staff_id)}",
+        operator=_op_user(request, db),
+    )
     db.query(UserPerm).filter_by(user_id=u.id).delete()
     db.delete(u)
     db.commit()
     return _back("/admin/users", ok=f"已删除用户「{name}」。")
+
+
+# ================================================================ 操作日志（审计）
+
+
+@router.get("/oplogs", dependencies=[Depends(require_perm("system"))])
+def oplogs(
+    request: Request,
+    db: Session = Depends(get_db),
+    entity: str = "",
+    operator: str = "",
+    limit: int = 300,
+):
+    """最近的操作日志。只读：审计记录的价值就在于改不掉，这里不提供任何修改入口。"""
+    limit = max(20, min(int(limit or 300), 1000))
+    q = db.query(OpLog)
+    if entity:
+        q = q.filter(OpLog.entity == entity)
+    if (operator or "").strip():
+        q = q.filter(OpLog.operator == operator.strip())
+    rows = q.order_by(OpLog.id.desc()).limit(limit).all()
+    ops = [r[0] for r in db.query(OpLog.operator).distinct().order_by(OpLog.operator) if r[0]]
+    return templates.TemplateResponse(
+        request,
+        "admin/oplogs.html",
+        {
+            "nav": "oplogs",
+            "rows": rows,
+            "ops": ops,
+            "entity": entity,
+            "operator": operator,
+            "limit": limit,
+            "entity_labels": OP_ENTITY_LABELS,
+            "action_labels": OP_ACTION_LABELS,
+        },
+    )

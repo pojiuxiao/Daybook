@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models import Department, Staff, Task, TaskDef
 from app.services import admin_service as adm
 from app.services import task_service as svc
+from app.services import validators as val
 from app.templating import templates
 
 router = APIRouter(prefix="/defs", tags=["defs"])
@@ -100,6 +101,11 @@ def def_create(
     remark: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    # 模板里的责任人会被每期实例继承，脏在这里等于脏一片，录入时就拦住
+    err = val.check_task_fields(db, owner=owner, dept=dept)
+    if err:
+        return RedirectResponse("/defs?err=" + quote(err + "未保存。"), status_code=303)
+
     defn = TaskDef(
         name=name.strip(),
         source=source.strip(),
@@ -152,6 +158,10 @@ def def_update(
     defn = db.get(TaskDef, did)
     if not defn:
         return RedirectResponse("/defs", status_code=303)
+
+    err = val.check_task_fields(db, owner=owner, dept=dept)
+    if err:
+        return RedirectResponse("/defs?err=" + quote(err + "未保存。"), status_code=303)
 
     _apply(
         defn,

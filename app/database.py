@@ -57,7 +57,29 @@ def _ensure_columns() -> None:
         "incoming_docs": {
             "importance": "VARCHAR(20) NOT NULL DEFAULT '一般'",
             "created_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+            # 私密事件（2026-11-06）：仅登记人+指定用户可见，拆解任务继承
+            "is_private": "BOOLEAN NOT NULL DEFAULT 0",
+            "allowed_viewers": "VARCHAR(400) NOT NULL DEFAULT ''",
         },
+        # 用户关联人员（2026-10-26）：后台建号时绑定 staffs，为审核流程铺垫。
+        # 只能加列（SQLite 的 ALTER 不支持后加外键），外键与唯一性在应用层 + 迁移索引里保证。
+        # 个人 UI 主题偏好（2026-11-04）：default / dark / medical
+        "users": {"staff_id": "INTEGER", "theme": "VARCHAR(20) NOT NULL DEFAULT 'default'"},
+        # 审核模式（v0.9.0）：谁提交的审核，严审模式据此排除"自己审自己"
+        "tasks": {"submitted_by": "INTEGER", "handle_dept": "VARCHAR(60) NOT NULL DEFAULT ''",
+                  "urge_count": "INTEGER NOT NULL DEFAULT 0",
+                  "last_urge_at": "DATETIME",
+                  "urged_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+                  # 私密：继承自私密事件，仅创建人+指定用户可见
+                  "is_private": "BOOLEAN NOT NULL DEFAULT 0",
+                  "allowed_viewers": "VARCHAR(400) NOT NULL DEFAULT ''",
+                  "created_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+                  # 拆解人（2026-11-09）：记录实际提交拆解表单的用户，支撑「我的拆解」视图
+                  "dissected_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+                  # 办理科室拒收（2026-11-09）：拒收理由必填
+                  "reject_reason": "VARCHAR(400) NOT NULL DEFAULT ''",
+                  "rejected_by": "VARCHAR(40) NOT NULL DEFAULT ''",
+                  "rejected_at": "DATETIME"},
     }
     with engine.begin() as conn:
         for table, cols in wanted.items():

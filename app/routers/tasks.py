@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -26,8 +26,10 @@ from app.models import (
     TaskTypeStep,
 )
 from app.services import admin_service as adm
+from app.services import approval
 from app.services import archive
 from app.services import task_service as svc
+from app.services import validators as val
 from app.templating import templates
 
 router = APIRouter(tags=["tasks"])
@@ -77,6 +79,17 @@ def _staff_names(db: Session) -> list[str]:
     ]
 
 
+def _archive_hint(task: Task) -> str:
+    """办结不满 30 天时给归档按钮上方的提示文案；可归档时返回空串。"""
+    cd = svc.archive_cooldown_days_left(task)
+    if cd and cd > 0:
+        return (
+            f"办结未满 {svc.ARCHIVE_COOLDOWN_DAYS} 天，暂不能归档（还需 {cd} 天）。"
+            "确需提前归档可勾选下方「强制归档」。"
+        )
+    return ""
+
+
 @router.get("/")
 def ledger(
     request: Request,
@@ -93,8 +106,22 @@ def ledger(
     y = qint(year) or date.today().year
     tid = qint(type_id)
 
+    # 科室可见性：普通用户(role=user)只能看责任科室或办理科室是自己的任务；
+    # 管理员/权限用户看全部。受限时忽略手动科室筛选，强制按本科室过滤。
+    user = request.state.user or {}
+    vdept = svc.viewer_dept_for(user)
+    is_restricted = bool(vdept)
+
     tasks = svc.query_tasks(
-        db, year=y, dept=dept, status=status, keyword=kw, view=view, type_id=tid
+        db,
+        year=y,
+        dept=(dept if not is_restricted else ""),
+        status=status,
+        keyword=kw,
+        view=view,
+        type_id=tid,
+        viewer_dept=vdept,
+        viewer_user=user,
     )
     years = list(range(date.today().year, date.today().year - YEARS_BACK, -1))
 
@@ -103,18 +130,20 @@ def ledger(
         "index.html",
         {
             "tasks": tasks,
-            "stats": svc.stats(db, y),
-            "depts": _dept_names(db),
+            "stats": svc.stats(db, y, viewer_dept=vdept),
+            # 受限用户下拉只列本科室（选"全部科室"即看本科室相关任务），避免选了别的科室却看不到的困惑
+            "depts": ([vdept] if is_restricted else _dept_names(db)),
             "types": adm.list_task_types(db, only_active=True),
             "years": years,
             "filters": {
                 "year": y,
-                "dept": dept,
+                "dept": (dept if not is_restricted else ""),
                 "status": status,
                 "kw": kw,
                 "view": view,
                 "type_id": tid or 0,
             },
+            "is_restricted": is_restricted,
             "auto_created": len(created),
         },
     )
@@ -137,14 +166,72 @@ def task_detail(
 
     detail = svc.task_detail(db, task)
     active_types = adm.list_task_types(db, only_active=True)
+
+    # 审核模式与当前用户能否办结/审核（任务详情侧栏据此显示提示与按钮权限）
+    user = request.state.user or {}
+    # 科室可见性：普通用户直接按 id 访问不属于本科室相关的任务时，跳回列表；
+    # 私密任务：仅创建人 + 指定用户可见（管理员全局可见）
+    vdept = svc.viewer_dept_for(user)
+    if not svc.can_view_task(user, task, vdept):
+        return RedirectResponse("/", status_code=303)
+    mode = approval.get_approval_mode(db)
+    if task.status == "reviewing":
+        can_finish, finish_reason = approval.can_approve(db, user, task)
+        pend = approval.pending_signoff_depts(db, task) if mode == approval.STRICT else []
+    else:
+        # 进行中：自审模式可直接办结；严审模式须先提交审核
+        if mode == approval.STRICT:
+            can_finish, finish_reason = (
+                False,
+                "严审模式：须先「提交审核」，经相关科室督办人会签通过后才能办结",
+            )
+        else:
+            can_finish, finish_reason = approval.can_approve(db, user, task)
+        pend = []
+
     return templates.TemplateResponse(
         request,
         "task_detail.html",
         {
             **detail,
             "next_statuses": STATUS_FLOW.get(task.status, []),
+            "approval_mode": mode,
+            "approval_can_finish": can_finish,
+            "approval_reason": finish_reason,
+            "approval_pending": pend,
+            # 催办：仅责任科室人员或管理/特权用户可对未办结任务发起；
+            # 审核中（reviewing）不显示催办——任务已交审核方，催办无意义，退回重办后才可再催
+            "can_urge": svc.can_urge_task(user, task)
+            and task.status not in ("done", "archived", "reviewing"),
+            # 开始办理：仅办理科室人员或管理/特权用户可以点；责任科室只看到状态
+            "can_start": svc.can_start_task(user, task),
+            # 重新提交：仅责任科室(dept)或管理/特权用户可对「已退回」任务重新发起，
+            # 任务回到「未开始」后办理科室方可再次办理/拒收（2026-11-09 大杨定）
+            "can_resubmit": svc.can_resubmit_task(user, task),
+            # 提交审核：仅办理科室人员或管理/特权用户可以点；责任科室是审核方，不该提交
+            "can_submit": svc.can_submit_review(user, task),
             "staffs": _staff_names(db),
             "depts": _dept_names(db),
+            # 人员 → 科室 / 科室 → 人员 双向映射：选科室后人员栏只列该科室人员（需求3）
+            "staff_dept": {
+                s.name: (s.dept or "")
+                for s in db.query(Staff).filter(Staff.active.is_(True)).all()
+            },
+            "dept_staffs": {
+                d.name: [
+                    s.name
+                    for s in db.query(Staff)
+                    .filter(Staff.active.is_(True), Staff.dept == d.name)
+                    .order_by(Staff.name)
+                    .all()
+                ]
+                for d in db.query(Department)
+                .filter(Department.active.is_(True))
+                .order_by(Department.sort)
+                .all()
+            },
+            # 归档冷却提示：办结不满 30 天归档会被闸拦，提前在按钮上方说清楚
+            "archive_hint": _archive_hint(task),
             "err": err,
             "msg": msg,
             "phases_locked": task.status == "archived",
@@ -171,29 +258,229 @@ def task_detail(
 @router.post("/tasks/{tid}/status")
 def update_status(
     tid: int,
+    request: Request,
     to: str = Form(...),
     operator: str = Form(""),
     note: str = Form(""),
+    force: str = Form(""),
+    return_reason: str = Form(""),
+    return_step: str = Form(""),
     db: Session = Depends(get_db),
 ):
     task = db.get(Task, tid)
     if not task:
         return RedirectResponse("/", status_code=303)
 
-    try:
-        svc.change_status(db, task, to, operator=operator, note=note)
-    except ValueError as exc:
-        return RedirectResponse(f"/tasks/{tid}?err={quote(str(exc))}", status_code=303)
+    user = request.state.user or {}
+    err = ""
 
-    if to == "done":
-        svc.archive_chain_if_closed(db, task, operator)
+    try:
+        if to == "done":
+            if task.status == "reviewing":
+                # 审核通过动作：走审核网关（含提交人自审排除、会签判定）
+                res = approval.approve_task(db, task, user, comment=note)
+                if not res["ok"]:
+                    err = res["reason"]
+            elif task.status == "doing":
+                # 直接办结（从进行中）
+                mode = approval.get_approval_mode(db)
+                if mode == approval.STRICT:
+                    err = "严审模式：须先「提交审核」，经相关科室督办人会签通过后才能办结"
+                else:
+                    allowed, reason = approval.can_approve(db, user, task)
+                    if not allowed:
+                        err = reason
+                    else:
+                        svc.change_status(
+                            db,
+                            task,
+                            "done",
+                            operator=operator or user.get("display_name", ""),
+                            note=note,
+                            bypass_flow=True,
+                        )
+            else:
+                # 其他状态直接办结：走常规状态机校验（通常非法，会报错）
+                svc.change_status(
+                    db,
+                    task,
+                    "done",
+                    operator=operator or user.get("display_name", ""),
+                    note=note,
+                    force=(force or "").strip() not in ("", "0"),
+                )
+        elif to == "reviewing":
+            # 提交审核：仅进行中可提交，并记录提交人（供严审排除自审）
+            if task.status != "doing":
+                err = "只有「进行中」的任务才能提交审核"
+            elif not svc.can_submit_review(user, task):
+                # 责任科室/配合科室是审核方，不能自己提交审核（否则会变成提交人不能审自己的死锁）
+                err = "只有办理科室才能提交审核，责任科室是审核方"
+            else:
+                approval.submit_for_review(db, task, user)
+        elif to == "return":
+            # 审核不通过：退回。必须写明原因，且可指定退回到某个办理阶段。
+            if task.status != "reviewing":
+                err = "只有「待审核」的任务才能退回"
+            else:
+                allowed, deny = approval.can_approve(db, user, task)
+                if not allowed:
+                    err = deny
+                else:
+                    reason = (return_reason or "").strip()
+                    if not reason:
+                        err = "退回必须写明原因"
+                    else:
+                        approval.reject_task(
+                            db, task, user, reason, step=(return_step or "").strip()
+                        )
+        elif to == "resubmit":
+            # 责任科室重新提交：被办理科室退回(rejected)后，由责任科室(dept)重新发起，
+            # 任务回到「未开始」，办理科室可再次「开始办理」或「拒收」。
+            if task.status != "rejected":
+                err = "只有「已退回」的任务才能由责任科室重新提交"
+            elif not svc.can_resubmit_task(user, task):
+                err = "只有责任科室才能重新提交该任务"
+            else:
+                task.reject_reason = ""
+                task.rejected_by = ""
+                task.rejected_at = None
+                svc.change_status(
+                    db,
+                    task,
+                    "not_started",
+                    operator=operator or user.get("display_name", ""),
+                    note="责任科室重新提交",
+                    action="resubmit",
+                    bypass_flow=True,
+                )
+        else:
+            if to == "doing" and task.status == "reviewing":
+                # 审核态退回必须走「退回」按钮并写明原因，不允许裸 to=doing 绕过
+                err = "退回必须写明原因，请使用「退回」按钮并填写原因"
+            elif to == "doing" and task.status in ("not_started", "rejected"):
+                # 开始办理：仅办理科室（或管理/特权用户）能发起，责任科室不能越俎代庖
+                if not svc.can_start_task(user, task):
+                    err = "只有办理科室人员才能开始办理该任务"
+                else:
+                    svc.change_status(
+                        db,
+                        task,
+                        "doing",
+                        operator=operator or user.get("display_name", ""),
+                        note=note,
+                        force=(force or "").strip() not in ("", "0"),
+                    )
+            else:
+                svc.change_status(
+                    db,
+                    task,
+                    to,
+                    operator=operator or user.get("display_name", ""),
+                    note=note,
+                    force=(force or "").strip() not in ("", "0"),
+                )
+    except ValueError as exc:
+        err = str(exc)
+
+    if err:
+        return RedirectResponse(f"/tasks/{tid}?err={quote(err)}", status_code=303)
+
+    if task.status == "done":
+        svc.archive_chain_if_closed(db, task, operator or user.get("display_name", ""))
 
     return RedirectResponse(f"/tasks/{tid}", status_code=303)
+
+
+@router.post("/tasks/{tid}/reject")
+def reject_task_route(
+    tid: int,
+    request: Request,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """办理科室拒收任务（必须填写理由）。
+
+    仅「未开始」且当前用户为办理科室(handle_dept)/管理方可操作——拒收与「开始办理」
+    并列，在办理之前决定接不接；一旦开始办理进入进行中便不再允许拒收。拒收后状态置为
+    rejected，须由责任科室(dept)「重新提交」回到「未开始」后，办理科室方可再次办理/拒收。
+    理由记入 reject_reason 与办理记录。
+    """
+    task = db.get(Task, tid)
+    if not task:
+        return RedirectResponse("/", status_code=303)
+    user = request.state.user or {}
+    reason = (reason or "").strip()
+    err = ""
+    if task.status != "not_started":
+        err = "只有「未开始」的任务才能被办理科室拒收退回"
+    elif not svc.can_start_task(user, task):
+        err = "只有办理科室人员才能拒收该任务"
+    elif not reason:
+        err = "拒收必须写明原因"
+    else:
+        svc.change_status(
+            db, task, "rejected",
+            operator=user.get("display_name", ""), note=reason,
+        )
+        task.reject_reason = reason
+        task.rejected_by = user.get("username", "")
+        task.rejected_at = datetime.now()
+        db.add(TaskLog(
+            task_id=task.id, action="reject",
+            content=reason, operator=user.get("display_name", ""),
+        ))
+        db.commit()
+    if err:
+        return RedirectResponse(f"/tasks/{tid}?err={quote(err)}", status_code=303)
+    return RedirectResponse(f"/tasks/{tid}?msg={quote('已拒收退回：' + reason)}", status_code=303)
+
+
+@router.post("/tasks/{tid}/urge")
+def urge_task_route(
+    tid: int,
+    request: Request,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """任务催办：由责任科室人员发起。
+
+    仅未办结任务可催办；非责任科室人员（且无管理权限）会被拦。
+    """
+    task = db.get(Task, tid)
+    if not task:
+        return RedirectResponse("/", status_code=303)
+    user = request.state.user or {}
+    # 科室可见性：普通用户无权访问的任务也无权催办
+    vdept = svc.viewer_dept_for(user)
+    if vdept and task.dept != vdept and task.handle_dept != vdept:
+        return RedirectResponse("/", status_code=303)
+
+    # 审核中不可催办：任务已交审核方，催办无意义；退回重办后方可再催（与详情页隐藏催办口径一致）
+    if task.status == "reviewing":
+        return RedirectResponse(
+            f"/tasks/{tid}?err={quote('任务审核中暂不可催办，退回重办后方可再次催办')}",
+            status_code=303,
+        )
+
+    if not svc.can_urge_task(user, task):
+        return RedirectResponse(
+            f"/tasks/{tid}?err={quote('只有责任科室人员或管理/特权用户才能发起催办')}",
+            status_code=303,
+        )
+
+    res = svc.urge_task(db, task, operator=user.get("display_name") or user.get("username", ""), note=note)
+    if not res["ok"]:
+        return RedirectResponse(f"/tasks/{tid}?err={quote(res['reason'])}", status_code=303)
+    return RedirectResponse(
+        f"/tasks/{tid}?msg={quote('已催办（第 ' + str(res['count']) + ' 次）')}", status_code=303
+    )
 
 
 @router.post("/tasks/{tid}/progress")
 def update_progress(
     tid: int,
+    request: Request,
     progress: int = Form(...),
     operator: str = Form(""),
     note: str = Form(""),
@@ -205,7 +492,11 @@ def update_progress(
 
     task.progress = max(0, min(100, progress))
     if task.status == "not_started" and task.progress > 0:
-        task.status = "doing"
+        # 开始办理：仅办理科室（或管理/特权用户）能把未开始任务推入进行中；
+        # 责任科室只记录进度，不能借"改进度"绕过开始办理权限
+        user = request.state.user or {}
+        if svc.can_start_task(user, task):
+            task.status = "doing"
     db.add(
         TaskLog(
             task_id=task.id,
@@ -300,13 +591,19 @@ async def add_phase(tid: int, request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(f"/tasks/{tid}?err=" + quote("阶段名称不能为空。"), status_code=303)
 
     due = _as_date(form.get("due") or "")
+    dept = (form.get("dept") or "").strip()
+    owner = (form.get("owner") or "").strip()
+    err = val.check_task_fields(db, owner=owner, dept=dept)
+    if err:
+        return RedirectResponse(f"/tasks/{tid}?err=" + quote(err), status_code=303)
+
     db.add(
         TaskPhase(
             task_id=task.id,
             seq=_next_phase_seq(task),
             name=name,
-            dept=(form.get("dept") or "").strip(),
-            owner=(form.get("owner") or "").strip(),
+            dept=dept,
+            owner=owner,
             due_date=due,
             deliverable=(form.get("deliverable") or "").strip(),
             status="not_started",
@@ -361,6 +658,16 @@ async def edit_phase(tid: int, pid: int, request: Request, db: Session = Depends
         "result": (form.get("result") or "").strip(),
     }
     old = {key: getattr(phase, key) for key, _ in _PHASE_FIELDS}
+
+    err = val.check_task_fields(db, owner=new["owner"], dept=new["dept"])
+    if not err and new["due_date"] != old["due_date"]:
+        err = val.check_date_range(
+            new["due_date"], issue=task.issue_date, issue_label="任务下达日期"
+        )
+    if err:
+        return RedirectResponse(
+            f"/tasks/{tid}?err=" + quote(err + "未保存修改。"), status_code=303
+        )
 
     changed = [label for key, label in _PHASE_FIELDS if new[key] != old[key]]
     for key, _ in _PHASE_FIELDS:
@@ -509,6 +816,12 @@ def derive_rectify(
     parent = db.get(Task, tid)
     if not parent:
         return RedirectResponse("/", status_code=303)
+
+    err = val.check_task_fields(db, owner=owner, dept=dept)
+    if err:
+        return RedirectResponse(
+            f"/tasks/{tid}?err=" + quote(err + "整改任务未创建。"), status_code=303
+        )
 
     due_date = None
     if due.strip():

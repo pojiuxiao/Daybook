@@ -107,6 +107,14 @@ SKIP_DIR_NAMES = {
 SKIP_SUFFIXES = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".tmp", ".db", ".sqlite"}
 SKIP_NAMES = {".env", ".DS_Store", "Thumbs.db", "Desktop.ini"}
 
+# tests/review 下审查/截图/演示数据产物：体积大、服务器用不到，不进升级包。
+# 按目录名特征识别，避免每加一批新截图就要改一次清单。
+ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_")
+
+
+def is_artifact_dir(name: str) -> bool:
+    return any(marker in name for marker in ARTIFACT_DIR_MARKERS)
+
 # 二次兜底：这些顶层绝不打（防止有人往 INCLUDE 里加了危险项）
 FORBIDDEN_TOP = {"data", ".venv", ".env", ".git", ".workbuddy"}
 
@@ -261,6 +269,8 @@ def should_skip(path: Path, rel: str) -> str:
         return "含密钥，绝不入包"
     if any(part in SKIP_DIR_NAMES for part in path.parts):
         return "缓存/环境目录"
+    if is_artifact_dir(name) or any(is_artifact_dir(part) for part in path.parts):
+        return "测试截图/产物"
     if path.suffix.lower() in SKIP_SUFFIXES:
         return f"{path.suffix} 文件"
     return ""
@@ -309,7 +319,7 @@ def _walk(base: Path):
     import os
 
     for dirpath, dirnames, filenames in os.walk(str(base)):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIR_NAMES and not d.startswith(".env"))
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIR_NAMES and not d.startswith(".env") and not is_artifact_dir(d))
         yield dirpath, dirnames, filenames
 
 

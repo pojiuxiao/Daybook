@@ -14,6 +14,7 @@ from app.database import DB_PATH, SessionLocal, init_db
 from app.models import (
     Department,
     IncomingDoc,
+    Setting,
     Staff,
     Task,
     TaskAttachment,
@@ -261,6 +262,21 @@ def _docs_and_tasks(db) -> None:
     _log(db, t6, "create", "院办根据上级检查反馈交办", "院办", TODAY - timedelta(days=3))
 
 
+def _settings(db) -> None:
+    # 审核模式默认值：self=科室自审（别的科室仅记录）；strict=多科室真实审核会签。
+    # 仅当没有该配置项时才写，绝不覆盖管理员在后台改过的值。
+    if db.query(Setting).filter_by(key="approval_mode").first() is None:
+        db.add(
+            Setting(
+                key="approval_mode",
+                value="self",
+                value_type="str",
+                label="审核模式",
+                remark="self=科室自审（别的科室仅记录）；strict=多科室真实审核会签",
+            )
+        )
+
+
 def _task_defs(db) -> None:
     db.add(
         TaskDef(
@@ -331,6 +347,10 @@ def run(reset: bool = False) -> None:
             _task_defs(db)
             db.commit()
             print("已写入示例事件与任务台账")
+
+        # 配置项：没有才写，不与上面同库（示例数据已有时也保证配置存在）
+        _settings(db)
+        db.commit()
 
             created = svc.materialize_due_tasks(db)
             print(f"已按周期定义生成 {len(created)} 条周期任务实例")

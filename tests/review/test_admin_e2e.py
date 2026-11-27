@@ -163,8 +163,10 @@ def test_depts() -> None:
     check("科室按 sort 列出", names[:3] == ["信息科", "医保办", "已撤并科室"], names)
 
     info = next(r for r in rows if r["dept"].name == "信息科")
+    # 按字段逐个断言（不比对整个 dict）：2026-10-26 加了 phases 计数，全量比对会无谓地挂
     check("引用统计正确（任务1/配合0/周期1/人员1）",
-          info["refs"] == {"tasks": 1, "defs": 1, "staffs": 1, "co_depts": 0, "total": 3},
+          info["refs"]["tasks"] == 1 and info["refs"]["defs"] == 1
+          and info["refs"]["staffs"] == 1 and info["refs"]["co_depts"] == 0,
           info["refs"])
 
     yibao = next(r for r in rows if r["dept"].name == "医保办")
@@ -194,11 +196,30 @@ def test_depts() -> None:
     check("无引用科室可删除", db.query(Department).filter(Department.name == "审计科").count() == 0)
 
     # 停用/启用
+    # 2026-10-26 新规：科室还有在职人员时不许停用（否则人员的科室指向"已停用"的名字）
+    try:
+        adm.toggle_dept(db, yibao["dept"])
+        blocked = False
+    except adm.AdminError as e:
+        blocked = "在职人员" in str(e)
+    check("科室还有在职人员时拒绝停用", blocked)
+    db.refresh(yibao["dept"])
+    check("被拒后科室仍是启用状态", yibao["dept"].active is True)
+
+    # 把人临时转走 → 可以停用；验完再转回来，不影响后面的人员/改名断言
+    movers = db.query(Staff).filter(Staff.dept == "医保办").all()
+    for p in movers:
+        p.dept = "信息科"
+    db.commit()
     adm.toggle_dept(db, yibao["dept"])
+    check("人员转走后可停用", yibao["dept"].active is False)
     check("停用后不出现在下拉", "医保办" not in adm.dept_names(db))
     check("停用不删数据", db.query(Department).filter(Department.name == "医保办").count() == 1)
     adm.toggle_dept(db, yibao["dept"])
     check("启用后重新出现", "医保办" in adm.dept_names(db))
+    for p in movers:
+        p.dept = "医保办"
+    db.commit()
 
     # 改名 + 同步历史
     dept = db.query(Department).filter(Department.name == "信息科").first()

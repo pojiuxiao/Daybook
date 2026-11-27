@@ -1,10 +1,7 @@
 <div class="btn-row no-print" style="margin-bottom:14px;">
   <a class="btn small {{ 'primary' if nav == 'admin' else '' }}" href="/admin">概况</a>
-  {% if 'depts' in request.state.perms %}
-  <a class="btn small {{ 'primary' if nav == 'depts' else '' }}" href="/admin/depts">科室管理</a>
-  {% endif %}
   {% if 'staffs' in request.state.perms %}
-  <a class="btn small {{ 'primary' if nav == 'staffs' else '' }}" href="/admin/staffs">人员管理</a>
+  <a class="btn small {{ 'primary' if nav == 'staffs' else '' }}" href="/admin/staffs">人员与科室</a>
   {% endif %}
   {% if 'dicts' in request.state.perms %}
   <a class="btn small {{ 'primary' if nav == 'dicts' else '' }}" href="/admin/dicts">字典维护</a>
@@ -14,5 +11,12 @@
   {% endif %}
   {% if 'system' in request.state.perms or 'backup' in request.state.perms or 'danger' in request.state.perms %}
   <a class="btn small {{ 'primary' if nav == 'system' else '' }}" href="/admin/system">系统运维</a>
+  {% endif %}
+  {% if 'system' in request.state.perms %}
+  <a class="btn small {{ 'primary' if nav == 'oplogs' else '' }}" href="/admin/oplogs">操作日志</a>
+  <a class="btn small {{ 'primary' if nav == 'ai_tokens' else '' }}" href="/admin/ai-tokens">AI 密钥</a>
+  {% endif %}
+  {% if request.state.user and request.state.user.role == 'admin' %}
+  <a class="btn small {{ 'primary' if nav == 'users' else '' }}" href="/admin/users">用户与权限</a>
   {% endif %}
 </div>

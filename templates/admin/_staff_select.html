@@ -1,0 +1,17 @@
+{# 人员下拉（新建用户 / 编辑用户共用）
+   需要变量：staff_opts（adm.staff_options 的返回）、cur_uid（当前编辑的用户 id，新建传 0）、selected（已选 staff_id）
+   已被别人占用的置灰 + 标注，避免管理员误抢同一人的账号。 #}
+<select name="staff_id" style="min-width:200px;">
+  <option value="">— 不关联人员 —</option>
+  {% for dept, items in staff_opts | groupby('dept') %}
+  <optgroup label="{{ dept or '未分科室' }}">
+    {% for o in items %}
+    {% set taken = o.user_id and o.user_id != cur_uid %}
+    <option value="{{ o.id }}" {{ 'selected' if selected and selected == o.id else '' }}
+            {{ 'disabled' if taken else '' }}>
+      {{ o.name }}{% if o.dept %}（{{ o.dept }}）{% endif %}· {{ o.role }}{% if not o.active %} · 已停用{% endif %}{% if taken %} · 已被 {{ o.username }} 占用{% endif %}
+    </option>
+    {% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>

@@ -11,15 +11,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import joinedload
 from urllib.parse import quote
 
 from app import APP_NAME, __version__
 from app.config import ARCHIVE_DIR
 from app.auth import AuthRedirect, COOKIE_NAME, read_session
 from app.database import SessionLocal, init_db
-from app.models import PERM_CODES, User, UserPerm
+from app.models import PERM_CODES, User, UserPerm, normalize_perms
 from app.routers import archive as archive_router
-from app.routers import admin, auth as auth_router, defs, docs, print_views, tasks
+from app.routers import admin, auth as auth_router, defs, docs, me as me_router, print_views, tasks
 from app.templating import STATIC_DIR
 
 
@@ -90,7 +91,14 @@ async def auth_middleware(request: Request, call_next):
 
     db = SessionLocal()
     try:
-        u = db.query(User).filter_by(id=uid, active=True).first()
+        # joinedload 顺带把关联人员取出来：侧栏要显示「账号代表的那个人」，
+        # 一并进行查询，避免每个请求多打一次 staffs 表。
+        u = (
+            db.query(User)
+            .options(joinedload(User.staff))
+            .filter_by(id=uid, active=True)
+            .first()
+        )
         if not u:
             # cookie 指向已删除/停用用户，按未登录处理
             return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
@@ -99,13 +107,22 @@ async def auth_middleware(request: Request, call_next):
             "username": u.username,
             "display_name": u.display_name,
             "role": u.role,
+            # 关联人员（2026-10-26）：有就显示人员姓名，没有就退回显示名。
+            # 这里取的是快照值，模板里不再访问 ORM，session 关闭后也不会出错。
+            "staff_name": u.staff_name,
+            "dept": u.dept,
+            # 个人 UI 主题偏好（2026-11-04）：default / dark / medical，模板据此加 data-theme
+            "theme": u.theme or "default",
+            # 关联人员角色（handler/supervisor/admin）：严审模式据此判断"是不是科室督办人"
+            "staff_role": (u.staff.role if u.staff else ""),
         }
         if u.role == "admin":
             request.state.perms = set(PERM_CODES)
         elif u.role == "privileged":
-            request.state.perms = {
+            # normalize_perms：老库残留的 depts 授权折算成 staffs，权限合并不丢权限
+            request.state.perms = normalize_perms(
                 p.perm for p in db.query(UserPerm).filter_by(user_id=u.id).all()
-            }
+            )
         else:
             request.state.perms = set()
         # 后台入口闸门：普通用户禁止进入任何 /admin 路径（细粒度模块权限仍由各路由
@@ -127,6 +144,7 @@ app.include_router(defs.router)
 app.include_router(print_views.router)
 app.include_router(admin.router)
 app.include_router(auth_router.router)
+app.include_router(me_router.router)
 
 
 @app.get("/healthz", include_in_schema=False)

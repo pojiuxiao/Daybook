@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}AI 助手密钥 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>AI 助手密钥</h1>
+    <div class="sub">给 WorkBuddy / MCP 用的个人令牌。<b>一人一把，权限跟网页账号完全一致</b>；明文只显示一次。</div>
+  </div>
+  {% if self_service %}<a class="btn" href="/">返回台账</a>{% else %}<a class="btn" href="/admin">返回后台</a>{% endif %}
+</div>
+
+{% if not self_service %}{% include "admin/_nav.html" %}{% endif %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+{% if plaintext %}
+<div class="card" style="border-color:var(--warning-line);background:var(--warning-bg);margin-bottom:14px;">
+  <div class="card-head"><h2>新密钥（仅显示这一次）</h2><span class="hint">关闭或刷新页面后再也看不到</span></div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <code id="ai-token-plain" style="font-size:14px;word-break:break-all;user-select:all;">{{ plaintext }}</code>
+    <button class="btn primary small" type="button" onclick="copyAiToken()">复制密钥</button>
+  </div>
+  <div class="help" style="font-size:11.5px;color:var(--text-2);margin-top:10px;line-height:1.8;">
+    把整串填到本机 <code>~/.workbuddy/mcp.json</code> 的 <code>TASK_MCP_TOKEN</code> 环境变量里。
+    <b>不要截图发给别人，也不要提交到代码仓库。</b>
+  </div>
+</div>
+<script>
+function copyAiToken() {
+  var el = document.getElementById('ai-token-plain');
+  if (!el) return;
+  var txt = el.textContent.trim();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(function () {
+      var b = event && event.target; if (b) { b.textContent = '已复制'; }
+    });
+  } else {
+    var ta = document.createElement('textarea'); ta.value = txt;
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+}
+</script>
+{% endif %}
+
+<div class="two-col">
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head"><h2>生成新密钥</h2><span class="hint">可与登录密码无关，撤销不影响网页登录</span></div>
+      <form method="post" action="{% if self_service %}/me/ai-tokens/create{% else %}/admin/ai-tokens/create{% endif %}" class="btn-row">
+        {% if not self_service %}
+        <select name="user_id" required style="min-width:180px;">
+          <option value="">选择账号</option>
+          {% for u in users %}
+          <option value="{{ u.id }}">{{ u.display_name or u.username }}（{{ u.username }} · {{ USER_ROLE_LABELS.get(u.role, u.role) }}）</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        <input type="text" name="name" placeholder="用途备注，如：办公室笔记本" style="min-width:220px;">
+        <button class="btn primary small" type="submit">生成密钥</button>
+      </form>
+      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.8;">
+        密钥格式 <code>tm_</code> 开头。库里只存哈希，服务端看不到明文；丢了只能撤销重建。
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-head">
+        <h2>{% if self_service %}我的密钥{% else %}全部密钥{% endif %}</h2>
+        <span class="hint">共 {{ rows | length }} 把</span>
+      </div>
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid">
+          <thead>
+            <tr>
+              {% if not self_service %}<th style="width:150px;">账号</th>{% endif %}
+              <th style="width:150px;">用途</th>
+              <th style="width:110px;">前缀</th>
+              <th style="width:80px;">状态</th>
+              <th style="width:140px;">创建时间</th>
+              <th style="width:140px;">最近使用</th>
+              <th style="width:90px;">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t, u in rows %}
+            <tr>
+              {% if not self_service %}<td class="nowrap">{{ u.display_name or u.username }}</td>{% endif %}
+              <td class="title-cell">{{ t.name or '—' }}</td>
+              <td><code>{{ t.prefix }}…</code></td>
+              <td>{% if t.active %}<span class="tag success">有效</span>{% else %}<span class="tag">已撤销</span>{% endif %}</td>
+              <td class="nowrap">{{ t.created_at | dt }}</td>
+              <td class="nowrap">{{ t.last_used_at | dt if t.last_used_at else '从未使用' }}</td>
+              <td class="actions nowrap">
+                {% if t.active %}
+                <form method="post" action="{% if self_service %}/me/ai-tokens/{{ t.id }}/revoke{% else %}/admin/ai-tokens/{{ t.id }}/revoke{% endif %}"
+                      style="display:inline;" onsubmit="return confirm('确认撤销这把密钥？下次 MCP 调用立即失效。');">
+                  <button class="btn small danger" type="submit">撤销</button>
+                </form>
+                {% else %}—{% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="{% if self_service %}6{% else %}7{% endif %}" style="text-align:center;color:var(--text-3);padding:24px;">还没有密钥，生成一把就能让 AI 连上任务系统。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-head"><h2>安全须知</h2></div>
+      <div class="help" style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        <p><b>1. 权限完全一致</b><br>AI 能做什么，取决于这个账号在网页上能做什么。普通用户看不到私密事件，也进不了后台。</p>
+        <p><b>2. 明文只显示一次</b><br>生成后立刻复制。刷新、关闭页面都找不到第二遍。</p>
+        <p><b>3. 一把一机</b><br>不同设备各生成一把，丢一把只撤一把，不影响其他设备。</p>
+        <p><b>4. 停用即失效</b><br>账号停用或密钥撤销后，下一次调用就会被拒绝。</p>
+        <p><b>5. 写入仍需确认</b><br>即使密钥有权写，所有写操作默认只给预览，加 <code>confirm: true</code> 才真正落库。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px;">
+      <div class="card-head"><h2>本机配置位置</h2></div>
+      <div class="help" style="font-size:12px;line-height:1.9;color:var(--text-2);">
+        <code>~/.workbuddy/mcp.json</code><br><br>
+        在 <code>env</code> 里加：<br>
+        <code>"TASK_MCP_TOKEN": "tm_你的密钥"</code><br><br>
+        改完要<b>彻底退出 WorkBuddy 再重开</b>，配置才会重新加载。
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -2,149 +2,213 @@
 {% block title %}字典维护 · {{ APP_NAME }}{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>字典维护</h1>
-    <div class="sub">登记表单里那些下拉框的可选项从这里来。改完立刻生效，不用改代码、不用重启</div>
+{% include "admin/_compact.html" %}
+
+{# 本页专属：选中行高亮 / 可点提示。只作用 .adm-page，不动共享 app.css #}
+<style>
+  .adm-page .pick-row { cursor: pointer; }
+  .adm-page .pick-row:hover { background: var(--surface-2); }
+  .adm-page .sel-row { background: var(--info-bg); box-shadow: inset 3px 0 0 var(--info); }
+  .adm-page .sel-row:hover { background: var(--info-bg); }
+  .adm-page .edit-fld { font-size: 11.5px; color: var(--text-3); margin: 7px 0 3px; }
+  .adm-page .edit-fld:first-of-type { margin-top: 0; }
+  .adm-page .side-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; margin-bottom: 8px;
+  }
+  .adm-page .side-head .t { font-size: 11.5px; color: var(--text-3); }
+  .adm-page .side-sep { border-top: 1px dashed var(--border); margin: 10px 0 8px; }
+  /* 编辑面板底部：保存 / 设默认 / 停用 / 删除 挤在一行（2026-10-26 大杨要求） */
+  .adm-page .side-actions {
+    display: flex; align-items: center; gap: 5px;
+    flex-wrap: nowrap; margin-top: 10px;
+  }
+  .adm-page .side-actions .btn { padding: 4px 8px; white-space: nowrap; }
+  /* 用 display:contents 让 form 不占盒子，按钮直接当 flex 子项 */
+  .adm-page .side-actions form { display: contents; }
+</style>
+
+<div class="adm-page">
+  <div class="page-head">
+    <div>
+      <h1>字典维护</h1>
+      <div class="sub">登记表单里那些下拉框的可选项从这里来。<b>点左侧某一行</b>，右边就变成它的编辑面板；不选行时右边是新增。改完立刻生效，不用改代码、不用重启</div>
+    </div>
+    <a class="btn" href="/admin">返回后台</a>
   </div>
-  <a class="btn" href="/admin">返回后台</a>
-</div>
 
-{% include "admin/_nav.html" %}
+  {% include "admin/_nav.html" %}
 
-{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
-{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+  {% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+  {% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
 
-{% for g in grouped %}
-<div class="card">
-  <div class="card-head">
-    <h2>{{ g.name }}</h2>
-    <span class="hint">{{ g.desc }}</span>
+  {% for g in grouped %}
+  <div class="card" id="k-{{ g.kind }}">
+    <div class="card-head">
+      <h2>{{ g.name }}</h2>
+      <span class="hint">{{ g.desc }}</span>
+    </div>
+
+    <div class="two-col">
+      <!-- 左：该分类的取值列表（只读，点行选中） -->
+      <div class="col-main">
+        <div class="table-wrap" style="border:none;border-radius:0;">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th style="width:74px;">顺序</th>
+                <th style="min-width:96px;">显示名</th>
+                <th style="width:112px;">入库值</th>
+                <th style="width:120px;">备注</th>
+                <th style="width:52px;">默认</th>
+                <th style="width:64px;">已被用</th>
+                <th style="width:62px;">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in g.entries %}
+              {% set is_sel = g.selected and g.selected.item.id == r.item.id %}
+              <tr class="pick-row {{ 'sel-row' if is_sel else '' }}"
+                  {% if not r.item.active and not is_sel %}style="background:var(--surface-2);"{% endif %}
+                  onclick="location.href='?sel={{ r.item.id }}#k-{{ g.kind }}'"
+                  title="点这一行，在右侧编辑「{{ r.item.label }}」">
+                <td class="nowrap" onclick="event.stopPropagation();">
+                  <form method="post" action="/admin/dicts/{{ r.item.id }}/move" style="display:inline;">
+                    <input type="hidden" name="delta" value="-1">
+                    <input type="hidden" name="sel" value="{{ sel_id }}">
+                    <button class="btn small" type="submit" {{ 'disabled' if loop.first else '' }} title="上移">↑</button>
+                  </form>
+                  <form method="post" action="/admin/dicts/{{ r.item.id }}/move" style="display:inline;">
+                    <input type="hidden" name="delta" value="1">
+                    <input type="hidden" name="sel" value="{{ sel_id }}">
+                    <button class="btn small" type="submit" {{ 'disabled' if loop.last else '' }} title="下移">↓</button>
+                  </form>
+                </td>
+                <td class="title-cell">{{ r.item.label }}</td>
+                <td><code style="font-size:11.5px;word-break:break-all;">{{ r.item.code }}</code></td>
+                <td><span class="hint" style="font-size:12px;">{{ r.item.remark or '—' }}</span></td>
+                <td>
+                  {% if r.item.is_default %}
+                    <span class="tag info" style="font-size:11px;">默认</span>
+                  {% else %}
+                    <span style="color:var(--text-3);">—</span>
+                  {% endif %}
+                </td>
+                <td class="nowrap">{{ r.refs }} 条</td>
+                <td>
+                  {% if r.item.active %}
+                    <span class="tag success" style="font-size:11px;">启用</span>
+                  {% else %}
+                    <span class="tag muted" style="font-size:11px;">已停用</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="7"><div class="hint" style="color:var(--text-3);font-size:12px;">该分类下还没有取值，在右侧新增。</div></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 右：选中了就在这儿编辑它，没选中就是新增表单 -->
+      <div class="col-side">
+        {% if g.selected %}
+        {% set e = g.selected %}
+        <div class="side-head">
+          <span class="t">编辑「{{ e.item.label }}」</span>
+          <a href="/admin/dicts#k-{{ g.kind }}" style="font-size:11.5px;">＋ 新增</a>
+        </div>
+
+        <form method="post" action="/admin/dicts/{{ e.item.id }}/update" id="f-edit-{{ e.item.id }}">
+          <div class="edit-fld">显示名</div>
+          <input type="text" name="label" value="{{ e.item.label }}" required
+                 style="width:100%;font-size:12.5px;padding:6px 8px;">
+          <div class="edit-fld">入库值</div>
+          <input type="text" name="code" value="{{ e.item.code }}"
+                 style="width:100%;font-size:12.5px;padding:6px 8px;">
+          <div class="edit-fld">备注</div>
+          <input type="text" name="remark" value="{{ e.item.remark }}" placeholder="选填"
+                 style="width:100%;font-size:12.5px;padding:6px 8px;">
+          <label class="tag-line" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-top:9px;"
+                 title="改了入库值后，已有的事件里还是旧值，勾上就一起改掉">
+            <input type="checkbox" name="sync_history" value="1" style="width:auto;">
+            <span style="font-size:11.5px;color:var(--text-2);">同步历史</span>
+          </label>
+        </form>
+
+        <div class="side-actions">
+          <button class="btn primary small" type="submit" form="f-edit-{{ e.item.id }}">保存</button>
+          {% if not e.item.is_default and e.item.active %}
+          <form method="post" action="/admin/dicts/{{ e.item.id }}/default">
+            <button class="btn small" type="submit">设默认</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/admin/dicts/{{ e.item.id }}/toggle">
+            <button class="btn small" type="submit">{{ '停用' if e.item.active else '启用' }}</button>
+          </form>
+          {% if e.refs %}
+          <button class="btn small" type="button" disabled
+                  title="已被 {{ e.refs }} 条事件使用，不能删除。请改用「停用」。">删除</button>
+          {% else %}
+          <form method="post" action="/admin/dicts/{{ e.item.id }}/delete"
+                onsubmit="return confirm('确认删除取值「{{ e.item.label }}」？');">
+            <button class="btn small danger" type="submit">删除</button>
+          </form>
+          {% endif %}
+        </div>
+
+        <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:9px;line-height:1.8;">
+          {% if e.refs %}
+          已被 <b>{{ e.refs }}</b> 条事件使用：改入库值请勾「同步历史」，否则老数据还是旧值；不能删除，只能停用。
+          {% else %}
+          还没有事件用过这个取值，可以随便改，也可以删除。
+          {% endif %}
+        </div>
+
+        {% else %}
+        <form method="post" action="/admin/dicts/create">
+          <input type="hidden" name="kind" value="{{ g.kind }}">
+          <div class="side-head">
+            <span class="t">新增到「{{ g.name }}」</span>
+          </div>
+          <input type="text" name="label" placeholder="显示名，例如：绝密" required
+                 style="width:100%;font-size:12.5px;padding:6px 8px;">
+          <input type="text" name="code" placeholder="入库值（留空同显示名）"
+                 style="width:100%;margin-top:6px;font-size:12.5px;padding:6px 8px;">
+          <input type="text" name="remark" placeholder="备注（选填）"
+                 style="width:100%;margin-top:6px;font-size:12.5px;padding:6px 8px;">
+          <label class="tag-line" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-top:8px;">
+            <input type="checkbox" name="is_default" value="1" style="width:auto;"> 设为默认
+          </label>
+          <div class="btn-row" style="margin-top:8px;">
+            <button class="btn primary small" type="submit">新增</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
   </div>
-
-  {% for r in g.entries %}
-  <form id="dict-{{ r.item.id }}" method="post" action="/admin/dicts/{{ r.item.id }}/update"></form>
   {% endfor %}
 
-  <div class="table-wrap" style="border:none;border-radius:0;">
-    <table class="grid">
-      <thead>
-        <tr>
-          <th style="width:76px;">顺序</th>
-          <th style="min-width:110px;">显示名</th>
-          <th style="min-width:110px;">入库值</th>
-          <th style="min-width:140px;">备注</th>
-          <th style="width:70px;">默认</th>
-          <th style="width:80px;">已被用</th>
-          <th style="width:80px;">状态</th>
-          <th style="width:300px;">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in g.entries %}
-        <tr {% if not r.item.active %}style="background:var(--surface-2);"{% endif %}>
-          <td class="nowrap">
-            <form method="post" action="/admin/dicts/{{ r.item.id }}/move" style="display:inline;">
-              <input type="hidden" name="delta" value="-1">
-              <button class="btn small" type="submit" {{ 'disabled' if loop.first else '' }} title="上移">↑</button>
-            </form>
-            <form method="post" action="/admin/dicts/{{ r.item.id }}/move" style="display:inline;">
-              <input type="hidden" name="delta" value="1">
-              <button class="btn small" type="submit" {{ 'disabled' if loop.last else '' }} title="下移">↓</button>
-            </form>
-          </td>
-          <td>
-            <input type="text" name="label" form="dict-{{ r.item.id }}" value="{{ r.item.label }}" required
-                   style="font-size:12.5px;padding:5px 7px;width:100%;">
-          </td>
-          <td>
-            <input type="text" name="code" form="dict-{{ r.item.id }}" value="{{ r.item.code }}"
-                   style="font-size:12.5px;padding:5px 7px;width:100%;">
-          </td>
-          <td>
-            <input type="text" name="remark" form="dict-{{ r.item.id }}" value="{{ r.item.remark }}" placeholder="选填"
-                   style="font-size:12.5px;padding:5px 7px;width:100%;">
-          </td>
-          <td>
-            {% if r.item.is_default %}
-              <span class="tag info">默认</span>
-            {% else %}
-              <span style="color:var(--text-3);">—</span>
-            {% endif %}
-          </td>
-          <td class="nowrap">{{ r.refs }} 条</td>
-          <td>
-            {% if r.item.active %}
-              <span class="tag success">启用</span>
-            {% else %}
-              <span class="tag muted">已停用</span>
-            {% endif %}
-          </td>
-          <td class="actions nowrap">
-            <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:6px;"
-                   title="改了入库值后，已有的事件里还是旧值，勾上就一起改掉">
-              <input type="checkbox" name="sync_history" value="1" form="dict-{{ r.item.id }}" style="width:auto;">
-              同步历史
-            </label>
-            <button class="btn small" type="submit" form="dict-{{ r.item.id }}">保存</button>
-            {% if not r.item.is_default and r.item.active %}
-            <form method="post" action="/admin/dicts/{{ r.item.id }}/default" style="display:inline;">
-              <button class="btn small" type="submit">设默认</button>
-            </form>
-            {% endif %}
-            <form method="post" action="/admin/dicts/{{ r.item.id }}/toggle" style="display:inline;">
-              <button class="btn small" type="submit">{{ '停用' if r.item.active else '启用' }}</button>
-            </form>
-            {% if r.refs %}
-            <button class="btn small" type="button" disabled
-                    title="已被 {{ r.refs }} 条事件使用，不能删除。请改用「停用」。">删除</button>
-            {% else %}
-            <form method="post" action="/admin/dicts/{{ r.item.id }}/delete" style="display:inline;"
-                  onsubmit="return confirm('确认删除取值「{{ r.item.label }}」？');">
-              <button class="btn small danger" type="submit">删除</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="8"><div class="hint" style="color:var(--text-3);font-size:12px;">该分类下还没有取值。</div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-
-  <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
-    <form method="post" action="/admin/dicts/create" class="btn-row">
-      <input type="hidden" name="kind" value="{{ g.kind }}">
-      <input type="text" name="label" placeholder="新增取值，例如：绝密" required style="min-width:150px;">
-      <input type="text" name="code" placeholder="入库值（留空同显示名）" style="min-width:150px;">
-      <input type="text" name="remark" placeholder="备注（选填）" style="min-width:130px;">
-      <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-        <input type="checkbox" name="is_default" value="1" style="width:auto;"> 设为默认
-      </label>
-      <button class="btn primary small" type="submit">新增到「{{ g.name }}」</button>
-    </form>
-  </div>
-</div>
-{% endfor %}
-
-<div class="card" style="background:var(--surface-2);">
-  <div class="card-head"><h2>这些为什么不让改？</h2><span class="hint">固定码：参与程序判断，改会把流程搞坏</span></div>
-  <div class="table-wrap" style="border:none;border-radius:0;">
-    <table class="grid">
-      <thead>
-        <tr><th style="width:150px;">项目</th><th style="min-width:220px;">取值</th><th>为什么只能改代码</th></tr>
-      </thead>
-      <tbody>
-        {% for f in fixed_note %}
-        <tr>
-          <td class="title-cell">{{ f.name }}</td>
-          <td><code>{{ f.codes }}</code></td>
-          <td class="hint">{{ f.why }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="card" style="background:var(--surface-2);">
+    <div class="card-head"><h2>这些为什么不让改？</h2><span class="hint">固定码：参与程序判断，改会把流程搞坏</span></div>
+    <div class="table-wrap" style="border:none;border-radius:0;">
+      <table class="grid">
+        <thead>
+          <tr><th style="width:150px;">项目</th><th style="min-width:220px;">取值</th><th>为什么只能改代码</th></tr>
+        </thead>
+        <tbody>
+          {% for f in fixed_note %}
+          <tr>
+            <td class="title-cell">{{ f.name }}</td>
+            <td><code>{{ f.codes }}</code></td>
+            <td class="hint">{{ f.why }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

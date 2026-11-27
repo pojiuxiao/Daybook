@@ -1,14 +1,47 @@
-/* 事件拆解：动态增删任务行 + 选任务类型后预览将铺开的固定步骤 */
+/* 事件拆解：动态增删任务行 */
 (function () {
   var container = document.getElementById('splitRows');
   var tpl = document.getElementById('rowTpl');
   var addBtn = document.getElementById('addRowBtn');
   if (!container || !tpl) return;
 
-  var dataEl = document.getElementById('typeStepsData');
-  var typeData = {};
-  if (dataEl) {
-    try { typeData = JSON.parse(dataEl.textContent || '{}'); } catch (e) { typeData = {}; }
+  // 人员 → 科室 映射：选中责任人，责任科室自动带进来（选一次就好）
+  var deptDataEl = document.getElementById('staffDeptData');
+  var staffDept = {};
+  if (deptDataEl) {
+    try { staffDept = JSON.parse(deptDataEl.textContent || '{}'); } catch (e) { staffDept = {}; }
+  }
+  window.__staffDept = staffDept;
+
+  // 按所选科室过滤某行的人员下拉：只保留该科室人员（已选项无论如何保留，脏数据保护）
+  function filterOwnerInRow(ownerSel, deptVal) {
+    if (!ownerSel) return;
+    Array.prototype.forEach.call(ownerSel.options, function (opt) {
+      if (!opt.value) return;
+      if (opt.selected) return;
+      var od = staffDept[opt.value] || "";
+      opt.style.display = (!deptVal || od === deptVal) ? '' : 'none';
+    });
+  }
+
+  function bindOwner(row) {
+    var ownerSel = row.querySelector('select[name="owner"]');
+    var deptSel = row.querySelector('select[name="dept"]');
+    if (!ownerSel || !deptSel) return;
+    // 选科室 → 人员栏只列该科室人员（需求3）
+    deptSel.addEventListener('change', function () {
+      filterOwnerInRow(ownerSel, deptSel.value);
+    });
+    ownerSel.addEventListener('change', function () {
+      var name = ownerSel.value;
+      var dept = staffDept[name];
+      if (name && dept) {
+        deptSel.value = dept;
+        filterOwnerInRow(ownerSel, deptSel.value);
+      }
+    });
+    // 初始化：按当前科室过滤
+    filterOwnerInRow(ownerSel, deptSel.value);
   }
 
   function renumber() {
@@ -17,29 +50,6 @@
       var idx = rows[i].querySelector('.idx');
       if (idx) idx.textContent = i + 1;
     }
-  }
-
-  // 选了类型 → 在行下方列出这一步会铺开的阶段，并把第一个阶段的默认科室/责任人带进来
-  function showTypePreview(row, val) {
-    var hint = row.querySelector('.c-type-hint');
-    if (!hint) return;
-    var info = typeData[val];
-    if (!info || !info.steps || !info.steps.length) {
-      hint.hidden = true;
-      hint.textContent = '';
-      return;
-    }
-    var names = info.steps.map(function (s) { return s.name; });
-    var days = info.steps.reduce(function (a, s) { return a + (parseInt(s.days, 10) || 0); }, 0);
-    hint.innerHTML = '将铺开 <b>' + info.steps.length + ' 步</b>：' + names.join(' → ')
-      + (days ? '　预计共 <b>' + days + ' 天</b>，按完成时限倒排各步时限' : '');
-    hint.hidden = false;
-
-    var first = info.steps[0];
-    var deptSel = row.querySelector('.c-dept');
-    var ownerSel = row.querySelector('.c-owner');
-    if (deptSel && !deptSel.value && first.dept) deptSel.value = first.dept;
-    if (ownerSel && !ownerSel.value && first.owner) ownerSel.value = first.owner;
   }
 
   function addRow() {
@@ -52,12 +62,7 @@
         renumber();
       });
     }
-    var typeSel = node.querySelector('.c-type');
-    if (typeSel) {
-      typeSel.addEventListener('change', function () {
-        showTypePreview(node, typeSel.value);
-      });
-    }
+    bindOwner(node);
     container.appendChild(node);
     renumber();
     var input = node.querySelector('input[name="title"]');

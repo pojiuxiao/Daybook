@@ -4,173 +4,69 @@
   <meta charset="utf-8">
   <title>事件登记表 · {{ doc.title }}</title>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
   <style>
-    @page { size: A4 portrait; margin: 16mm 18mm; }
-    html, body { background: #EEECE6; }
-    body { padding: 18px 0 40px; font-size: 13px; }
-
-    .toolbar {
-      max-width: 820px;
-      margin: 0 auto 14px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 12px 16px;
-    }
-    .toolbar .tip { font-size: 12px; color: var(--text-3); margin-left: auto; }
-
-    .sheet {
-      max-width: 820px;
-      margin: 0 auto;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 30px 34px 26px;
-    }
-    .sheet h1 {
-      text-align: center;
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      margin: 0 0 4px;
-    }
-    .sheet .sheet-sub {
-      text-align: center;
-      font-size: 12px;
-      color: var(--text-2);
-      margin-bottom: 18px;
-    }
-
-    table.form {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      font-size: 12.5px;
-    }
-    table.form th, table.form td {
-      border: 0.5pt solid #7A7A76;
-      padding: 6px 8px;
-      vertical-align: top;
-      word-break: break-all;
-    }
-    table.form th {
-      background: #F1EFE8;
-      font-weight: 500;
-      text-align: left;
-      width: 92px;
-    }
-    table.form td.c { text-align: center; }
-
-    .sec-title {
-      font-size: 13px;
-      font-weight: 600;
-      margin: 18px 0 8px;
-      padding-left: 8px;
-      border-left: 3px solid #7A7A76;
-    }
-    .sec-body { font-size: 12.5px; line-height: 1.9; white-space: pre-wrap; }
-
-    table.mini {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      font-size: 12px;
-    }
-    table.mini th, table.mini td {
-      border: 0.5pt solid #7A7A76;
-      padding: 5px 7px;
-      text-align: center;
-    }
-    table.mini th { background: #F1EFE8; font-weight: 500; }
-    table.mini td.left { text-align: left; }
-
-    .blank { border-bottom: 0.5pt solid #7A7A76; display: inline-block; min-width: 60px; }
-
-    .sign-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 30px;
-      margin-top: 30px;
-      font-size: 12.5px;
-    }
-
-    @media print {
-      html, body { background: #fff; padding: 0; }
-      .toolbar { display: none !important; }
-      .sheet { max-width: none; border: none; border-radius: 0; padding: 0; }
-      table.form th, table.mini th { background: #F1EFE8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .sec-title { break-after: avoid; }
-    }
+    /* 登记表用纵向 A4 */
+    @page { size: A4 portrait; margin: 16mm 16mm 16mm; }
+    .rpt-page, .rpt-toolbar { width: 780px; }
+    .rpt-page { padding: 32px 38px 28px; }
+    .rpt-tbl { font-size: 12px; }
+    .rpt-tbl th.fld { background: var(--rpt-head-bg); text-align: left; font-weight: 600; width: 92px; white-space: nowrap; }
+    .sec-body { font-size: 12.5px; line-height: 1.9; white-space: pre-wrap; padding: 4px 2px 2px; }
   </style>
 </head>
-<body>
+<body class="rpt-body">
 
-<div class="toolbar no-print">
+<div class="rpt-toolbar no-print">
   <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
   <a class="btn" href="/docs/{{ doc.id }}">返回事件详情</a>
-  <span class="tip">打印时建议选择「纵向 / A4」，并关闭页眉页脚</span>
+  <span class="rpt-tip">打印时请选择「纵向 / A4」，并关闭浏览器页眉页脚</span>
 </div>
 
-<div class="sheet">
-  <h1>事件登记表</h1>
-  <div class="sheet-sub">登记日期：{{ doc.received_date | d }}　|　打印日期：{{ printed_at | d }}</div>
+<div class="rpt-page">
+  <div class="rpt-head">
+    <h1>事件登记表</h1>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      <span class="rpt-meta-item">登记日期　<b>{{ doc.received_date | d }}</b></span>
+      <span class="rpt-meta-item">打印日期　<b>{{ printed_at | d }}</b></span>
+    </div>
+  </div>
 
-  <table class="form">
+  <table class="rpt-tbl">
     <colgroup>
       <col style="width:92px"><col style="width:auto"><col style="width:92px"><col style="width:auto">
     </colgroup>
     <tbody>
+      <tr><th class="fld">事件标题</th><td colspan="3" class="l">{{ doc.title }}</td></tr>
       <tr>
-        <th>事件标题</th>
-        <td colspan="3">{{ doc.title }}</td>
+        <th class="fld">文号</th><td class="l">{{ doc.doc_no or '—' }}</td>
+        <th class="fld">事件单位</th><td class="l">{{ doc.source_org or '—' }}</td>
       </tr>
       <tr>
-        <th>文号</th>
-        <td>{{ doc.doc_no or '—' }}</td>
-        <th>事件单位</th>
-        <td>{{ doc.source_org or '—' }}</td>
+        <th class="fld">收文日期</th><td class="l">{{ doc.received_date | d }}</td>
+        <th class="fld">要求上报时限</th><td class="l">{{ doc.deadline | d }}</td>
       </tr>
       <tr>
-        <th>收文日期</th>
-        <td>{{ doc.received_date | d }}</td>
-        <th>要求上报时限</th>
-        <td>{{ doc.deadline | d }}</td>
+        <th class="fld">密级</th><td class="l">{{ doc.secrecy or '—' }}</td>
+        <th class="fld">紧急程度</th><td class="l">{{ doc.urgency or '—' }}</td>
       </tr>
       <tr>
-        <th>密级</th>
-        <td>{{ doc.secrecy or '—' }}</td>
-        <th>紧急程度</th>
-        <td>{{ doc.urgency or '—' }}</td>
+        <th class="fld">重要程度</th><td class="l">{{ doc.importance or '一般' }}</td>
+        <th class="fld">督办层级</th><td class="l">{{ doc.supervisor or '—' }}</td>
       </tr>
       <tr>
-        <th>重要程度</th>
-        <td>{{ doc.importance or '一般' }}</td>
-        <th>督办层级</th>
-        <td>{{ doc.supervisor or '—' }}</td>
+        <th class="fld">登记人</th><td class="l">{{ creator_name or '—' }}</td>
+        <th class="fld">已拆任务</th><td class="l">{{ tasks | length }} 项</td>
       </tr>
-      <tr>
-        <th>登记人</th>
-        <td>{{ creator_name or '—' }}</td>
-        <th>已拆任务</th>
-        <td>{{ tasks | length }} 项</td>
-      </tr>
-      <tr>
-        <th>要求摘要</th>
-        <td colspan="3">{{ doc.summary or '（未填写）' }}</td>
-      </tr>
-      <tr>
-        <th>备注</th>
-        <td colspan="3">{{ doc.remark or '—' }}</td>
-      </tr>
+      <tr><th class="fld">要求摘要</th><td colspan="3" class="l">{{ doc.summary or '（未填写）' }}</td></tr>
+      <tr><th class="fld">备注</th><td colspan="3" class="l">{{ doc.remark or '—' }}</td></tr>
     </tbody>
   </table>
 
   {% if tasks %}
-  <div class="sec-title">已拆解的任务项</div>
-  <table class="mini">
+  <div class="rpt-sec">已拆解的任务项</div>
+  <table class="rpt-tbl">
     <thead>
       <tr>
         <th style="width:40px;">序号</th>
@@ -185,26 +81,26 @@
     <tbody>
       {% for t in tasks %}
       <tr>
-        <td>{{ loop.index }}</td>
-        <td>{{ t.code }}</td>
-        <td class="left">{{ t.title }}</td>
-        <td>{{ t.dept or '—' }}</td>
-        <td>{{ t.owner or '—' }}</td>
-        <td>{{ t.due_date | d if t.due_date else '常态化' }}</td>
-        <td>{{ t.status_label }}</td>
+        <td class="c">{{ loop.index }}</td>
+        <td class="c nowrap">{{ t.code }}</td>
+        <td class="l">{{ t.title }}</td>
+        <td class="c">{{ t.dept or '—' }}</td>
+        <td class="c">{{ t.owner or '—' }}</td>
+        <td class="c">{{ t.due_date | d if t.due_date else '常态化' }}</td>
+        <td class="c">{{ t.status_label }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% endif %}
 
-  <div class="sec-title">审核意见</div>
-  <div style="border:0.5pt solid #7A7A76;height:72px;padding:6px 8px;font-size:12.5px;"></div>
+  <div class="rpt-sec">审核意见</div>
+  <div style="border:0.5pt solid var(--rpt-line);height:72px;padding:6px 8px;font-size:12.5px;"></div>
 
-  <div class="sign-row">
-    <span>登记人签字：<span class="blank" style="min-width:120px;"></span></span>
-    <span>科室负责人：<span class="blank" style="min-width:120px;"></span></span>
-    <span>日期：<span class="blank" style="min-width:110px;"></span></span>
+  <div class="rpt-sign" style="margin-top:24px;">
+    <div class="rpt-sign-cell"><span>登记人签字：</span><span class="rpt-sign-line"></span></div>
+    <div class="rpt-sign-cell"><span>科室负责人：</span><span class="rpt-sign-line"></span></div>
+    <div class="rpt-sign-cell"><span>日　期：</span><span class="rpt-sign-line"></span></div>
   </div>
 </div>
 

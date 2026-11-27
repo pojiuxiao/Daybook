@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="{{ request.state.user.theme if request.state.user else 'default' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/theme.css') }}">
   <style>
     /* 侧栏「当前登录」卡片（2026-10-24 大杨要求美化）。
        只作用于下列 user-* / logout-link 类，app.css 里原本没有这几个类的定义，
@@ -28,6 +29,8 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .user-role { font-size: 10.5px; color: var(--text-3); }
+    .user-dept { font-size: 10.5px; color: var(--text-3); margin-top: 1px; }
+    .user-dept b { color: var(--text-2); font-weight: 600; }
     .logout-link {
       flex: 0 0 auto; font-size: 11px; color: var(--text-3);
       padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
@@ -57,7 +60,9 @@
 </head>
 <body>
 {% set path = request.url.path %}
-{% set nav = nav_counts() %}
+{# 注意：这里的变量名不能用 nav —— 后台各页会把自己的 nav 值（admin/staffs/...）传给模板，
+   顶掉它就再也高亮不出当前标签了。 #}
+{% set nav_badge = nav_counts() %}
 <div class="layout">
   <aside class="sidebar no-print">
     <div class="brand">任务管理系统<small>公文督办 · 台账打印</small></div>
@@ -66,7 +71,7 @@
       <a href="/docs" class="{{ 'active' if path.startswith('/docs') else '' }}">事件登记</a>
       <a href="/archive" class="{{ 'active' if path.startswith('/archive') else '' }}">档案库</a>
       <a href="/defs" class="{{ 'active' if path.startswith('/defs') else '' }}">周期任务定义</a>
-      <a href="/print/list" class="{{ 'active' if path.startswith('/print') else '' }}">打印中心</a>
+      <a href="/print/center" class="{{ 'active' if path.startswith('/print') else '' }}">打印中心</a>
       {% if request.state.user and request.state.user.role != 'user' %}
       <a href="/admin" class="{{ 'active' if path.startswith('/admin') else '' }}">后台管理</a>
       {% endif %}
@@ -74,24 +79,41 @@
 
     <div class="nav-title">待办提醒</div>
     <div style="padding:0 20px;font-size:12px;color:var(--text-2);line-height:2;">
-      <div>在办任务 <b style="float:right">{{ nav.open }}</b></div>
-      <div>三日内到期 <b style="float:right;color:var(--warning)">{{ nav.due_soon }}</b></div>
-      <div>已逾期 <b style="float:right;color:var(--danger)">{{ nav.overdue }}</b></div>
+      <div>在办任务 <b style="float:right">{{ nav_badge.open }}</b></div>
+      <div>三日内到期 <b style="float:right;color:var(--warning)">{{ nav_badge.due_soon }}</b></div>
+      <div>已逾期 <b style="float:right;color:var(--danger)">{{ nav_badge.overdue }}</b></div>
     </div>
 
     {% if request.state.user %}
+    {# 账号若关联了人员，这里显示人员姓名（谁在用这个号），没关联才退回显示名/账号名 #}
+    {% set cu = request.state.user %}
+    {% set cu_name = cu.staff_name or cu.display_name or cu.username %}
     <div class="nav-title">当前登录</div>
     <div class="user-box">
-      <div class="user-avatar">{{ (request.state.user.display_name or '?')[:1] | upper }}</div>
+      <div class="user-avatar">{{ (cu_name or '?')[:1] | upper }}</div>
       <div class="user-meta">
-        <div class="user-name" title="{{ request.state.user.display_name }}">{{ request.state.user.display_name }}</div>
-        <div class="user-role" style="color:{{ {'admin':'var(--info)','privileged':'var(--warning)'}.get(request.state.user.role, 'var(--text-3)') }};">{{ USER_ROLE_LABELS[request.state.user.role] }}</div>
+        <div class="user-name"
+             title="{{ cu_name }}{% if cu.staff_name %}（{{ cu.dept or '未设科室' }}）{% endif %}　登录账号：{{ cu.username }}">{{ cu_name }}</div>
+        <div class="user-role" style="color:{{ {'admin':'var(--info)','privileged':'var(--warning)'}.get(cu.role, 'var(--text-3)') }};">{{ USER_ROLE_LABELS[cu.role] }}</div>
+        <div class="user-dept"><b>{{ cu.dept or '未设科室' }}</b></div>
       </div>
       <a href="/logout" class="logout-link" title="退出登录">退出</a>
+    </div>
+    <div style="padding:0 20px 10px;font-size:11.5px;">
+      <a href="/me/ai-tokens" title="管理 MCP / AI 助手使用的密钥" style="color:var(--text-3);">AI 助手密钥 →</a>
     </div>
     {% endif %}
 
     <div class="sidebar-foot">
+      <div class="theme-pick">
+        <span>主题</span>
+        <select id="themePicker" aria-label="界面主题">
+          <option value="default">简约（米白）</option>
+          <option value="dark">深色护眼</option>
+          <option value="medical">医疗青绿</option>
+          <option value="fresh">清爽工作台</option>
+        </select>
+      </div>
       <!-- 底部信息行：左侧数据/档案/版本，右侧公众号二维码（2026-10-24 大杨要求）。
            图片在 static/img/qrcode_gzh.jpg，请勿删除本区块或图片文件。
            二维码默认 46px，悬停弹出 124px 原尺寸；图片丢失时 onerror 隐藏小块，布局不受影响。 -->
@@ -114,5 +136,24 @@
   </main>
 </div>
 {% block scripts %}{% endblock %}
+<script>
+(function () {
+  var sel = document.getElementById('themePicker');
+  if (!sel) return;
+  var cur = document.documentElement.getAttribute('data-theme') || 'default';
+  sel.value = cur;
+  sel.addEventListener('change', function () {
+    var t = sel.value;
+    document.documentElement.setAttribute('data-theme', t);
+    try {
+      fetch('/me/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: t })
+      }).catch(function () {});
+    } catch (e) {}
+  });
+})();
+</script>
 </body>
 </html>

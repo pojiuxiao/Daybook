@@ -49,7 +49,9 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 import app.main as main_mod  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.models import (  # noqa: E402
+    Department,
     IncomingDoc,
+    Staff,
     Task,
     TaskDef,
     TaskLog,
@@ -91,6 +93,12 @@ TestSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 main_mod.SessionLocal = TestSession
 
 db = TestSession()
+
+# 2026-10-26 起责任人 / 科室必须在基础数据里存在才允许录入（G1 守卫）。
+# 前端下拉本来也只能选出库里的人，所以测试数据里要先把人和科室建出来。
+db.add(Staff(name="大杨", dept="信息科", role="handler", active=True))
+db.add(Department(name="信息科", sort=1, active=True))
+db.commit()
 
 
 def Q(fn):
@@ -523,9 +531,9 @@ def test_routes() -> None:
     r = client.post(f"/admin/types/{rtid}/delete", follow_redirects=False)
     check("无引用类型可删 → 303", r.status_code == 303 and Q(lambda s: s.get(TaskType, rtid)) is None)
 
-    # 台账：类型筛选渲染
+    # 台账：类型筛选渲染（台账列表已用「办理科室」替换「任务类型」列）
     r = client.get("/")
-    check("台账可渲染（带类型列）", r.status_code == 200 and "任务类型" in r.text, r.status_code)
+    check("台账可渲染（含办理科室列）", r.status_code == 200 and "办理科室" in r.text, r.status_code)
     fee_id = Q(lambda s: s.query(TaskType).filter(TaskType.name == "费用标准增加").first().id)
     r = client.get(f"/?type_id={fee_id}")
     check("台账按类型筛选 → 200", r.status_code == 200, r.status_code)

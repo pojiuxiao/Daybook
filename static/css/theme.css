@@ -1,0 +1,205 @@
+/* 任务管理系统 —— 主题皮肤（2026-11-04 大杨要求：每人自选 UI 主题）
+ *
+ * 默认简约米白风由 app.css 的 :root 提供；本文件只对 dark / medical / fresh
+ * 三套做变量覆盖 + 少量浅色硬编码（tr:hover、btn.primary:hover、user-box 渐变、
+ * 二维码底色）的兜底覆盖。所有页面通过 base.html 的 <html data-theme="...">
+ * 生效，不动共享样式表 app.css。
+ *
+ * 每套皮肤的选择器一律以 :root[data-theme="..."] 限定，互不干扰；
+ * 新增主题只需：① 在这里加一段 ② base.html 下拉加 option ③ me.py 白名单放行。
+ */
+
+/* ============================ 深色护眼 ============================ */
+:root[data-theme="dark"] {
+  --bg: #14181d;
+  --surface: #1d232b;
+  --surface-2: #262d37;
+  --border: #323a45;
+  --border-2: #45515e;
+  --text: #e7ebf0;
+  --text-2: #b4bcc7;
+  --text-3: #7e8893;
+  --info: #4ea3ff;    --info-bg: #14283c; --info-line: #2f6fb0;
+  --success: #57c96a; --success-bg: #15301f; --success-line: #3c9a52;
+  --warning: #e0a23c; --warning-bg: #352a14; --warning-line: #b07d28;
+  --danger: #ef6b6b;  --danger-bg: #381f1f; --danger-line: #b8494b;
+  --teal: #2dd4bf;    --teal-bg: #103230; --teal-line: #1f8a7c;
+}
+/* 浅色硬编码兜底：app.css / base.html 里直接写死的颜色，深色下补覆盖 */
+:root[data-theme="dark"] table.grid tbody tr:hover { background: #222a34; }
+:root[data-theme="dark"] .btn.primary:hover { background: #2f6fb0; }
+:root[data-theme="dark"] .user-box {
+  background: linear-gradient(180deg, var(--surface), var(--surface-2));
+  border-color: var(--border);
+}
+:root[data-theme="dark"] .gzh-mini img { background: var(--surface); }
+
+/* ============================ 医疗青绿 ============================ */
+:root[data-theme="medical"] {
+  --bg: #eef6f3;
+  --surface: #ffffff;
+  --surface-2: #e3f1ec;
+  --border: #cfe6dd;
+  --border-2: #b3d8cc;
+  --text: #1d3a32;
+  --text-2: #3f5e55;
+  --text-3: #6f8c83;
+  --info: #0f8a6d;    --info-bg: #dff3ec; --info-line: #5cc3a3; /* 主色改青绿 */
+  --success: #2e8b57; --success-bg: #def0e3; --success-line: #6bbf8d;
+  --warning: #9a6a12; --warning-bg: #f6ecd6; --warning-line: #d9ab4e;
+  --danger: #c0392b;  --danger-bg: #f8e2de; --danger-line: #e08a7e;
+  --teal: #0f8a6d;    --teal-bg: #dff3ec; --teal-line: #5cc3a3;
+}
+:root[data-theme="medical"] table.grid tbody tr:hover { background: #eaf5f0; }
+:root[data-theme="medical"] .btn.primary:hover { background: #0b6e56; }
+
+/* ==================== 清爽工作台（薄荷绿 + 深色侧栏） ====================
+ * 2026-11-12 大杨看参考设计稿后拍板做「A 档」：只加第四套皮肤，不动结构、
+ * 不干掉原三套。与「医疗青绿」的差异化关键 = 深墨绿侧栏 + 统计卡一卡一色。
+ * 参考稿是个人日程仪表盘，本主题只借视觉语言（配色/圆角/卡片/胶囊），
+ * 不引入周日历、时间线等新模块。
+ */
+:root[data-theme="fresh"] {
+  --bg: #eef8f3;          /* 极淡薄荷绿底 */
+  --surface: #ffffff;
+  --surface-2: #e6f5ed;
+  --border: #d5ebe0;
+  --border-2: #b9ddcc;
+  --text: #173a2e;
+  --text-2: #3e6455;
+  --text-3: #7d9c8e;
+  --info: #0d9b6c;    --info-bg: #dcf5e9; --info-line: #74d3aa;   /* 主色翡翠绿 */
+  --success: #2c9860; --success-bg: #e0f4e8; --success-line: #7ed2a2;
+  --warning: #b87a10; --warning-bg: #fdf0d7; --warning-line: #edb954;
+  --danger: #cf4f4c;  --danger-bg: #fde9e7; --danger-line: #f0a19b;
+  --teal: #0d9b6c;    --teal-bg: #dcf5e9; --teal-line: #74d3aa;
+  --radius: 10px;
+  --radius-lg: 16px;      /* 参考稿的大圆角 */
+}
+
+/* --- 深色墨绿侧栏：把侧栏内所有原本取浅色变量的文字/底反过来 --- */
+:root[data-theme="fresh"] .sidebar { background: #1c322b; border-right-color: #1c322b; }
+:root[data-theme="fresh"] .brand { color: #eaf7f0; }
+:root[data-theme="fresh"] .brand small { color: #8fb3a3; }
+:root[data-theme="fresh"] .nav a { color: #b9d3c7; }
+:root[data-theme="fresh"] .nav a:hover { background: #274439; color: #ffffff; }
+:root[data-theme="fresh"] .nav a.active {
+  background: #17a873; color: #ffffff; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(9, 120, 80, .35);
+}
+:root[data-theme="fresh"] .nav .badge-count { color: #ffc46b; }
+:root[data-theme="fresh"] .nav-title { color: #7fa695; }
+:root[data-theme="fresh"] .sidebar-foot { border-top-color: #2c4a3e; color: #8fb3a3; }
+:root[data-theme="fresh"] .theme-pick { color: #a8c9b9; }
+:root[data-theme="fresh"] .theme-pick select {
+  background: #274439; color: #eaf7f0;
+  border: 1px solid #3b5c4d; border-radius: 8px;
+}
+/* 用户信息卡在 base.html 里写死了白渐变，深侧栏下必须整块反色 */
+:root[data-theme="fresh"] .user-box {
+  background: linear-gradient(180deg, #274439, #203a31);
+  border-color: #3b5c4d; box-shadow: none;
+}
+:root[data-theme="fresh"] .user-avatar {
+  background: #2f6d52; border-color: #3f8a68; color: #eafff4;
+}
+:root[data-theme="fresh"] .user-name { color: #f0faf5; }
+/* .user-role 有内联 style="color:..."，必须 !important 才压得住 */
+:root[data-theme="fresh"] .user-role { color: #a8d9bf !important; }
+:root[data-theme="fresh"] .user-dept { color: #9dbfb0; }
+:root[data-theme="fresh"] .user-dept b { color: #d9f0e4; }
+:root[data-theme="fresh"] .logout-link {
+  color: #b9d3c7; border-color: #3b5c4d; background: #274439;
+}
+:root[data-theme="fresh"] .logout-link:hover {
+  color: #ffb4ad; border-color: #a8564f; background: #3a2a28;
+}
+
+/* --- 统计卡：一卡一色（沿用首页现有 6 张 .metric，零 HTML 改动） --- */
+:root[data-theme="fresh"] .metric {
+  border-color: transparent;
+  box-shadow: 0 2px 10px rgba(16, 90, 62, .06);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+:root[data-theme="fresh"] .metric:hover {
+  transform: translateY(-2px); box-shadow: 0 6px 18px rgba(16, 90, 62, .13);
+}
+:root[data-theme="fresh"] .metric:nth-child(1) { background: #e6f6ee; }
+:root[data-theme="fresh"] .metric:nth-child(2) { background: #e8f1ff; }
+:root[data-theme="fresh"] .metric:nth-child(3) { background: #fff3e0; }
+:root[data-theme="fresh"] .metric:nth-child(4) { background: #ffeceb; }
+:root[data-theme="fresh"] .metric:nth-child(5) { background: #e0f5ee; }
+:root[data-theme="fresh"] .metric:nth-child(6) { background: #edf2ee; }
+:root[data-theme="fresh"] .metric .label { color: #4d6f60; font-weight: 500; }
+:root[data-theme="fresh"] .metric .value { font-size: 28px; font-weight: 700; letter-spacing: -.5px; }
+:root[data-theme="fresh"] .metric:nth-child(1) .value { color: #0d9b6c; }
+:root[data-theme="fresh"] .metric:nth-child(2) .value { color: #2f6fd0; }
+:root[data-theme="fresh"] .metric:nth-child(3) .value { color: #b87a10; }
+:root[data-theme="fresh"] .metric:nth-child(4) .value { color: #cf4f4c; }
+:root[data-theme="fresh"] .metric:nth-child(5) .value { color: #2c9860; }
+:root[data-theme="fresh"] .metric:nth-child(6) .value { color: #5f7a6d; }
+
+/* --- 卡片柔阴影 + 胶囊标签 + 主按钮 --- */
+:root[data-theme="fresh"] .card,
+:root[data-theme="fresh"] .table-wrap,
+:root[data-theme="fresh"] .def-card {
+  box-shadow: 0 2px 12px rgba(16, 90, 62, .05);
+  border-color: #e0f0e7;
+}
+:root[data-theme="fresh"] .tag {
+  padding: 2px 11px; border-radius: 999px; font-weight: 500;
+}
+/* 状态胶囊：status_tone 的 info/success/muted 在本主题下都是绿系，容易糊成一片。
+   按语义重新分色（进行中=蓝、已办结=绿、未开始/已归档=灰），与统计卡配色呼应。 */
+:root[data-theme="fresh"] .tag.info    { background: #e8f1ff; color: #2f6fd0; }
+:root[data-theme="fresh"] .tag.success { background: #e0f4e8; color: #2c9860; }
+:root[data-theme="fresh"] .tag.muted   { background: #eef2ef; color: #6b7f76; }
+:root[data-theme="fresh"] .btn.primary { box-shadow: 0 2px 8px rgba(13, 155, 108, .22); }
+:root[data-theme="fresh"] table.grid tbody tr:hover { background: #eef9f3; }
+/* app.css 里 .btn.primary:hover 写死 #14508C（蓝），本主题要跟着变绿 */
+:root[data-theme="fresh"] .btn.primary:hover { background: #0a7d56; }
+
+/* 打印保护：淡色主题无需转色，但去掉统计卡彩色底与阴影，避免打出大色块。
+   侧栏已由 app.css @media print 的 .sidebar{display:none} 统一隐藏。 */
+@media print {
+  :root[data-theme="fresh"] .metric,
+  :root[data-theme="fresh"] .card,
+  :root[data-theme="fresh"] .table-wrap,
+  :root[data-theme="fresh"] .def-card {
+    background: #ffffff !important; box-shadow: none !important;
+    border-color: #dddddd !important;
+  }
+  :root[data-theme="fresh"] .metric .value { color: #222222 !important; }
+}
+
+/* ============================ 切换器 ============================ */
+.theme-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.theme-pick select {
+  width: auto;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+/* ============================ 打印保护 ============================ */
+/* 深色主题下强制浅色打印，避免白底浅字看不清；并隐藏侧栏。 */
+@media print {
+  :root[data-theme="dark"] {
+    --bg:#ffffff; --surface:#ffffff; --surface-2:#f3f3f3;
+    --border:#dddddd; --border-2:#cccccc;
+    --text:#222222; --text-2:#444444; --text-3:#666666;
+    --info:#185FA5; --info-bg:#E6F1FB; --info-line:#85B7EB;
+    --success:#3B6D11; --success-bg:#EAF3DE; --success-line:#97C459;
+    --warning:#854F0B; --warning-bg:#FAEEDA; --warning-line:#EF9F27;
+    --danger:#A32D2D; --danger-bg:#FCEBEB; --danger-line:#F09595;
+    --teal:#0F6E56; --teal-bg:#E1F5EE; --teal-line:#5DCAA5;
+  }
+  :root[data-theme="dark"] .sidebar { display: none !important; }
+}

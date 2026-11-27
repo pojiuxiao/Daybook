@@ -61,6 +61,13 @@ EXCLUDE_NAMES = {".env"}
 EXCLUDE_SUFFIX = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".db", ".sqlite"}
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "wheels", ".pytest_cache", "node_modules"}
 
+# 与 make_release.py 保持一致：tests/review 下的截图/演示数据产物不入包、不参与比对。
+ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_")
+
+
+def is_artifact_dir(name: str) -> bool:
+    return any(marker in name for marker in ARTIFACT_DIR_MARKERS)
+
 # 打包工具自己：不进更新包，也不参与比对。
 # 理由：它们只在开发机上用（服务器上没有旧部署包，也就用不上），
 # 塞进更新包等于让同事为了升级而收一个他永远不会运行的文件。
@@ -94,6 +101,8 @@ def skip_reason(rel: str) -> str:
         return "含密钥"
     if any(p in EXCLUDE_DIRS for p in parts):
         return "缓存/环境目录"
+    if any(is_artifact_dir(p) for p in parts):
+        return "测试截图/产物"
     if Path(name).suffix.lower() in EXCLUDE_SUFFIX:
         return f"{Path(name).suffix} 文件"
     return ""

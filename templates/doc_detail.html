@@ -7,8 +7,8 @@
 
 <div class="page-head">
   <div>
-    <h1>{{ doc.title }}</h1>
-    <div class="sub">{{ doc.source_org or '—' }}　{{ doc.doc_no or '' }}　收文 {{ doc.received_date | d }}</div>
+    <h1 class="doc-title" title="{{ doc.title }}">{{ doc.title }}{% if doc.is_private %} <span class="tag" style="background:var(--danger-bg);color:var(--danger);font-size:12px;vertical-align:middle;">私密</span>{% endif %}</h1>
+    <div class="sub">{{ doc.source_org or '—' }}　{{ doc.doc_no or '' }}　收文 {{ doc.received_date | d }}{% if doc.is_private %}　·　仅登记人及指定用户可见{% endif %}</div>
   </div>
   <div class="btn-row">
     {% if can_edit_doc %}<a class="btn" href="javascript:void(0)" data-edit="docEditDlg">修改信息</a>{% endif %}
@@ -112,6 +112,34 @@
     <div class="field">
       <label>备注</label>
       <input type="text" name="remark" value="{{ doc.remark }}" placeholder="选填">
+    </div>
+
+    <div class="field" style="flex-direction:row;align-items:center;gap:8px;border-top:1px dashed var(--border);padding-top:12px;">
+      <input type="checkbox" name="is_private" value="1" id="isPrivate" style="width:auto;" {% if doc.is_private %}checked{% endif %}>
+      <label for="isPrivate" style="margin:0;">设为私密事件（仅登记人及指定用户可见，管理员全局可见）</label>
+    </div>
+
+    <div class="field">
+      <label>指定可见用户 <span class="hint">（登记人本人自动包含）</span></label>
+      <div class="shuttle">
+        <div class="shuttle-col">
+          <div class="shuttle-cap">待选</div>
+          <input type="text" id="shuttleFilter" class="shuttle-filter" placeholder="搜索用户名或姓名…">
+          <select id="availUsers" multiple class="shuttle-list">
+            {% for u in users %}
+            <option value="{{ u.username }}" {% if doc and doc.allowed_viewers and u.username in doc.allowed_viewers.split(',') %}data-preset="1"{% endif %}>{{ u.username }}{% if u.name %}　{{ u.name }}{% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="shuttle-btns">
+          <button type="button" class="btn shuttle-mv" data-from="availUsers" data-to="selUsers" title="加入已选">→</button>
+          <button type="button" class="btn shuttle-mv" data-from="selUsers" data-to="availUsers" title="移回待选">←</button>
+        </div>
+        <div class="shuttle-col">
+          <div class="shuttle-cap">已选（<span id="selCount">0</span>）</div>
+          <select name="allowed_viewers" id="selUsers" multiple class="shuttle-list"></select>
+        </div>
+      </div>
     </div>
 
     <div class="dlg-foot">
@@ -237,6 +265,7 @@
           <th>任务名称</th>
           <th class="nowrap">责任科室</th>
           <th class="nowrap">责任人</th>
+          <th class="nowrap">办理科室</th>
           <th class="nowrap">完成时限</th>
           <th class="nowrap">状态</th>
           <th class="nowrap">操作</th>
@@ -250,6 +279,7 @@
           <td class="title-cell {{ t.importance_tone }}"><a href="/tasks/{{ t.id }}">{{ t.title }}</a></td>
           <td class="nowrap">{{ t.dept or '—' }}</td>
           <td class="nowrap">{{ t.owner or '—' }}</td>
+          <td class="nowrap">{{ t.handle_dept or '—' }}</td>
           <td class="nowrap">{{ t.due_date | d }}</td>
           <td class="nowrap"><span class="tag {{ t.status_tone }}">{{ t.status_label }}</span></td>
           <td class="actions">
@@ -293,12 +323,21 @@
         </div>
         <div class="field">
           <label>责任人</label>
-          <select name="owner">
+          <select name="owner" class="c-owner">
             <option value="">（未指定）</option>
-            {% for s in staffs %}<option value="{{ s }}" {{ 'selected' if s == t.owner else '' }}>{{ s }}</option>{% endfor %}
+            {% for s in staffs %}<option value="{{ s }}" data-dept="{{ staff_dept.get(s, '') }}" {{ 'selected' if s == t.owner else '' }}>{{ s }}</option>{% endfor %}
             {% if t.owner and t.owner not in staffs %}<option value="{{ t.owner }}" selected>{{ t.owner }}</option>{% endif %}
           </select>
         </div>
+      </div>
+
+      <div class="field">
+        <label>办理科室</label>
+        <select name="handle_dept">
+          <option value="">（未指定）</option>
+          {% for d in depts %}<option value="{{ d }}" {{ 'selected' if d == t.handle_dept else '' }}>{{ d }}</option>{% endfor %}
+          {% if t.handle_dept and t.handle_dept not in depts %}<option value="{{ t.handle_dept }}" selected>{{ t.handle_dept }}</option>{% endif %}
+        </select>
       </div>
 
       <div class="form-grid c2">
@@ -314,6 +353,11 @@
             <option value="low" {{ 'selected' if t.priority == 'low' else '' }}>低</option>
           </select>
         </div>
+      </div>
+
+      <div class="field">
+        <label>任务内容</label>
+        <textarea name="content" rows="3" placeholder="要做什么、做到什么程度；可留空">{{ t.content or '' }}</textarea>
       </div>
 
       <div class="field">
@@ -344,7 +388,7 @@
 <form class="card" method="post" action="/docs/{{ doc.id }}/tasks">
   <div class="card-head">
     <h2>继续拆解</h2>
-    <span class="hint">一行一项任务，留空的行会被忽略；完成时限不填则默认沿用事件要求时限；选了任务类型，这条任务的整套固定阶段自动铺好，各步时限按事件要求倒排</span>
+    <span class="hint">一行一项任务，留空的行会被忽略；任务内容不填不影响拆解，之后可在任务项「修改」里补；完成时限不填则默认沿用事件要求时限</span>
   </div>
 
   <div id="splitRows"></div>
@@ -372,17 +416,18 @@
   <div class="split-row">
     <span class="idx"></span>
     <input type="text" name="title" placeholder="任务名称（可考核的最小单元）">
-    <select name="type_id" class="c-type" title="任务类型：选了一类任务，整套固定步骤会按顺序铺好">
-      <option value="">任务类型</option>
-      {% for ty in task_types %}<option value="{{ ty.id }}">{{ ty.name }}</option>{% endfor %}
-    </select>
     <select name="dept" class="c-dept">
       <option value="">责任科室</option>
-      {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+      {% for d in depts %}<option value="{{ d }}" {{ 'selected' if d == user_dept else '' }}>{{ d }}</option>{% endfor %}
+      {% if user_dept and user_dept not in depts %}<option value="{{ user_dept }}" selected>{{ user_dept }}</option>{% endif %}
     </select>
     <select name="owner" class="c-owner">
       <option value="">责任人</option>
-      {% for s in staffs %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      {% for s in staffs %}<option value="{{ s }}" data-dept="{{ staff_dept.get(s, '') }}">{{ s }}</option>{% endfor %}
+    </select>
+    <select name="handle_dept" class="c-handle">
+      <option value="">办理科室</option>
+      {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
     </select>
     <input type="date" name="due" class="c-due" value="{{ doc.deadline.isoformat() if doc.deadline else '' }}">
     <select name="priority" class="c-prio">
@@ -392,14 +437,53 @@
     </select>
     <input type="text" name="deliverable" class="c-deliv" placeholder="交付物要求">
     <button type="button" class="del" title="删除本行">×</button>
-    <div class="c-type-hint" hidden></div>
+    <textarea name="content" class="c-content" rows="2" placeholder="任务内容：要做什么、做到什么程度（可留空，后续可在任务详情补充）"></textarea>
   </div>
 </template>
-<script id="typeStepsData" type="application/json">{{ type_steps_json | tojson }}</script>
+<script id="staffDeptData" type="application/json">{{ staff_dept | tojson }}</script>
+<script id="deptStaffsData" type="application/json">{{ dept_staffs | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ asset_url('js/shuttle.js') }}"></script>
 <script src="{{ asset_url('js/split.js') }}"></script>
+<script>
+  // 科室 → 人员 反向映射（需求3）：选科室后人员栏只列该科室人员
+  var __deptStaffs = {};
+  (function () {
+    var el = document.getElementById('deptStaffsData');
+    if (el) { try { __deptStaffs = JSON.parse(el.textContent || '{}'); } catch (e) {} }
+  })();
+  // 按所选科室过滤某个 owner 下拉：只保留该科室人员（已选项无论如何保留，脏数据保护）
+  function _filterOwnerByDept(ownerSel, deptVal) {
+    if (!ownerSel) return;
+    Array.prototype.forEach.call(ownerSel.options, function (opt) {
+      if (!opt.value) return;          // 空选项常驻
+      if (opt.selected) return;        // 已选项保留
+      var od = (opt.getAttribute('data-dept') || (window.__staffDept && window.__staffDept[opt.value]) || '');
+      var show = !deptVal
+        || (Array.isArray(__deptStaffs[deptVal]) && __deptStaffs[deptVal].indexOf(opt.value) >= 0)
+        || od === deptVal;
+      opt.style.display = show ? '' : 'none';
+    });
+  }
+  // 编辑任务项弹窗（.form-grid.c2 内）：选责任科室 → 人员过滤；选责任人 → 带出科室并重过滤
+  document.querySelectorAll('.form-grid.c2 select[name="owner"]').forEach(function (ownerSel) {
+    var scope = ownerSel.closest('form') || ownerSel.closest('dialog');
+    var deptSel = scope && scope.querySelector('select[name="dept"]');
+    if (deptSel) {
+      _filterOwnerByDept(ownerSel, deptSel.value);
+      deptSel.addEventListener('change', function () { _filterOwnerByDept(ownerSel, deptSel.value); });
+    }
+    ownerSel.addEventListener('change', function () {
+      var name = ownerSel.value;
+      if (name && deptSel && window.__staffDept && window.__staffDept[name]) {
+        deptSel.value = window.__staffDept[name];
+        _filterOwnerByDept(ownerSel, deptSel.value);
+      }
+    });
+  });
+</script>
 <script src="{{ asset_url('js/upload.js') }}"></script>
 <script>
   // 任务项修改弹窗：点「修改」打开，取消/背板点击关闭

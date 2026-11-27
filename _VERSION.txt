@@ -1,24 +1,14 @@
-0.8.4
+0.12.0
 # 更新说明（给用系统的人看）
-- 修复「换一台服务器部署就报 Base Python not found」：即使服务器上已经装好 Python，setup.bat 也找不到。
-  原因：安装脚本里写死了开发机的 Python 路径。现在改成自动查找，顺序是
-  项目 .venv → py 启动器 → PATH 里的 python → 常见安装目录（C:\Python3xx、C:\Program Files\Python3xx、
-  当前用户目录、D 盘 / E 盘下的 Python3xx 等）
-- 自动找不到时不再直接退出：会提示把 python.exe 拖进窗口（或粘贴完整路径）回车，就能接着装
-- 也支持命令行直接指定解释器：setup.bat "D:\Python313\python.exe"
-- deploy\install.bat（一键部署）与 deploy\check_env.bat（环境体检）同步加上同样的查找逻辑，
-  服务器上不会再把「已经装了」误判成「没装」
-- check_env.py 新增提示：当前解释器不在 PATH 里时会明说原因（装 Python 时没勾 Add to PATH 的典型症状）
-- setup.bat 额外增强：装机前先校验 Python 版本（需 3.10+）、目录里有 deploy\wheels 时自动走离线安装、
-  失败时分别提示「建 venv 失败 / 装依赖失败 / 初始化数据库失败」而不是笼统报错
+- 新增「补录」标记：办结日期早于今天（事后补登）的已办结/已归档任务，在台账列表、详情标题、打印详情单自动显示「补录」标签；当天办结不误标。
+- 打印中心汇总页改造：左侧科室列表可展开看人员；科室与人员支持复选框多选（含全选/清空），右侧明细按并集联动；新增「打印已选择」按钮，只打印勾选的科室/人员并在页眉标注，Excel 导出同样按勾选过滤；返回时勾选状态保留。
+- 精简打印入口：移除「个人报表」模块（与「按科室/个人汇总」重复），汇总页的分组统计、多选、打印已选择、Excel 导出全部保留。
 
 # 技术变更（给维护者看）
-- setup.bat                           重写：去掉写死的开发机路径；6 级探测（参数/.venv/py/python/常见目录/交互输入）
-                                      + 3.10 版本校验 + pip 离线 wheels 支持 + 分阶段失败提示
-- init_db.bat                         改动：同样去掉写死路径，改为多级探测 + 支持参数指定
-- deploy/install.bat                  改动：STEP 0 增加「常见安装目录扫描」与「交互输入 python.exe 路径」
-- deploy/check_env.bat                改动：解释器探测改为解析出绝对 exe（原为 "py -3" 裸命令），
-                                      增加常见目录扫描与交互输入；调用处统一加引号（兼容带空格的安装路径）
-- deploy/check_env.py                 改动：新增 shutil.which 检测，解释器不在 PATH 时给 WARN 并说明原因
-- _VERSION.txt / app/__init__.py      版本号 0.8.3 → 0.8.4
-- 四份 bat 均为 GBK/ASCII + CRLF，无 BOM（遵循项目 bat 编码铁律）
+- 本版无新迁移（仍 11 个）；「补录」为 Task.is_backfill 动态属性，判定 = 状态 done/archived 且 finish_date < 今天，不改数据。
+- app/routers/print_views.py：汇总页支持 depts/owners 勾选参数、打印稿与 Excel 按勾选过滤；删除个人报表 3 路由及私有函数。
+- templates/print/center.html / summary.html：左侧科室折叠 + 科室/人员多选 + 打印已选择；删除 person / person_sheet / person_merge 三个模板。
+- static/css/app.css：配套布局与多选样式。
+- 打包脚本 deploy/make_release.py 与 make_update_pkg.py：新增测试截图/产物排除规则（`_shots` / `_flow_out` / `wb_login_` 目录名），升级包不再夹带 tests/review 下的大体积截图与演示数据。
+- tests/review/ 新增 test_backfill_tag / test_pick_print，清理个人报表相关测试。
+- _VERSION.txt / app/__init__.py 版本号 0.11.0 → 0.12.0

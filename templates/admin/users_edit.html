@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>编辑用户：{{ u.username }}</h1>
-    <div class="sub">修改显示名、角色、重置密码，并给特权用户勾选可访问的后台模块。</div>
+    <div class="sub">修改显示名、关联人员、角色、重置密码，并给特权用户勾选可访问的后台模块。</div>
   </div>
   <a class="btn" href="/admin/users">返回列表</a>
 </div>
@@ -20,6 +20,14 @@
       <form method="post" action="/admin/users/{{ u.id }}/update" class="form-stack">
         <label>显示名</label>
         <input type="text" name="display_name" value="{{ u.display_name }}" placeholder="显示名（可选）">
+        <label>关联人员</label>
+        {% set cur_uid = u.id %}{% set selected = u.staff_id %}
+        {% include "admin/_staff_select.html" %}
+        <div class="help" style="color:var(--text-3);font-size:12.5px;">
+          一位人员只能绑一个账号。审核流程按「人员 + 科室」判定谁能审，所以请绑到真实在编人员上；
+          纯管理账号（不对应办理人）可以留空。
+          {% if u.staff %}当前绑定：<b>{{ u.staff.name }}</b>{% if u.staff.dept %}（{{ u.staff.dept }}）{% endif %}。{% endif %}
+        </div>
         <label>角色</label>
         <select name="role">
           {% for code, label in roles %}

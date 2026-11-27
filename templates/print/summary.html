@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
+  <style>/* 打印版式：A4 landscape 横向；统一样式见 print.css */</style>
+</head>
+<body class="rpt-body">
+
+<div class="rpt-toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="/print/center?mode=summary&year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}&depts={{ depts }}&owners={{ owners }}">返回</a>
+  <a class="btn" href="/export/summary.xlsx?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">导出 Excel</a>
+  <span class="rpt-tip">打印时请选择「横向 / A4」，并关闭浏览器页眉页脚</span>
+</div>
+
+<div class="rpt-page">
+  <div class="rpt-head">
+    <h1>{{ title }}</h1>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      {% if dept %}<span class="rpt-meta-item">责任科室　<b>{{ dept }}</b></span>{% endif %}
+      {% if sel_label %}<span class="rpt-meta-item">已选对象　<b>{{ sel_label }}</b></span>{% endif %}
+      <span class="rpt-meta-item">统计范围　<b>{{ scope }}</b></span>
+      <span class="rpt-meta-item">制表日期　<b>{{ printed_at | d }}</b></span>
+      <span class="rpt-meta-item">任务合计　<b>{{ summary.total }} 项</b></span>
+    </div>
+  </div>
+
+  {# ============ 一、统计汇总 ============ #}
+  <div class="rpt-sec">一、按责任科室 / 责任人统计汇总</div>
+  <table class="rpt-tbl">
+    <colgroup>
+      <col style="width:12%"><col style="width:10%">
+      {% for i in range(9) %}<col style="width:8.6%">{% endfor %}
+    </colgroup>
+    <thead>
+      <tr>
+        <th rowspan="2">责任科室</th>
+        <th rowspan="2">责任人</th>
+        <th colspan="2">总　量</th>
+        <th colspan="7">状态分布</th>
+      </tr>
+      <tr>
+        <th>合计</th><th>逾期</th>
+        <th>已办结</th><th>进行中</th><th>待审核</th><th>整改中</th>
+        <th>未开始</th><th>已退回</th><th>已归档</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for g in by_dept_owner %}
+      <tr class="rpt-dept">
+        <td class="l">{{ g.dept }}</td>
+        <td class="c"><span class="rpt-sub">科室小计</span></td>
+        <td class="num">{{ g.counts['合计'] }}</td>
+        <td class="num">{{ g.counts['逾期'] }}</td>
+        <td class="num">{{ g.counts['已办结'] }}</td>
+        <td class="num">{{ g.counts['进行中'] }}</td>
+        <td class="num">{{ g.counts['待审核'] }}</td>
+        <td class="num">{{ g.counts['整改中'] }}</td>
+        <td class="num">{{ g.counts['未开始'] }}</td>
+        <td class="num">{{ g.counts['已退回'] }}</td>
+        <td class="num">{{ g.counts['已归档'] }}</td>
+      </tr>
+      {% for o in g.owners %}
+      <tr class="rpt-owner">
+        <td class="l rpt-sub">↳ {{ g.dept }}</td>
+        <td class="c">{{ o.owner }}</td>
+        <td class="num"><b>{{ o.counts['合计'] }}</b></td>
+        <td class="num">{{ o.counts['逾期'] }}</td>
+        <td class="num">{{ o.counts['已办结'] }}</td>
+        <td class="num">{{ o.counts['进行中'] }}</td>
+        <td class="num">{{ o.counts['待审核'] }}</td>
+        <td class="num">{{ o.counts['整改中'] }}</td>
+        <td class="num">{{ o.counts['未开始'] }}</td>
+        <td class="num">{{ o.counts['已退回'] }}</td>
+        <td class="num">{{ o.counts['已归档'] }}</td>
+      </tr>
+      {% endfor %}
+      {% else %}
+      <tr><td colspan="11" class="c" style="padding:24px;">暂无符合条件的任务</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr class="rpt-total">
+        <td colspan="2" class="c">总　计</td>
+        <td class="num">{{ summary.total }}</td>
+        <td class="num">{{ summary.overdue }}</td>
+        <td colspan="7" class="l">
+          {% for label, n in summary['items'] %}{{ label }} {{ n }}{% if not loop.last %}　·　{% endif %}{% endfor %}
+        </td>
+      </tr>
+    </tfoot>
+  </table>
+
+  {# ============ 二、分组明细 ============ #}
+  <div class="page-break" style="page-break-before:always;"></div>
+  <div class="rpt-sec">二、分组明细清单（按责任科室 → 责任人）</div>
+  {% for g in by_dept_owner %}
+  <div class="rpt-group">
+    <div class="rpt-group-hd">
+      <span>{{ g.dept }}</span>
+      <span class="rpt-gh-count">共 {{ g.counts['合计'] }} 项　·　责任人 {{ g.owners | length }} 名</span>
+    </div>
+    <table class="rpt-tbl">
+      <colgroup>
+        <col style="width:5%"><col style="width:12%"><col style="width:30%">
+        <col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:14%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>序号</th><th>任务编号</th><th>任务名称</th>
+          <th>办理状态</th><th>下达日期</th><th>完成时限</th><th>办结日期</th><th>事件单位 / 文号</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in g.owners %}
+        <tr class="rpt-owner-hd"><td colspan="8">责任人：{{ o.owner }}　（{{ o.counts['合计'] }} 项）</td></tr>
+        {% for t in o.tasks %}
+        <tr>
+          <td class="c">{{ loop.index }}</td>
+          <td class="c nowrap">{{ t.code }}</td>
+          <td class="l">{{ t.title }}{% if t.period_label %}（{{ t.period_label }}）{% endif %}{% if t.relation == 'rectify' %}［整改］{% endif %}</td>
+          <td class="c">
+            {% if t.is_overdue %}<span class="rpt-chip overdue">⚠ {{ t.status_label }}</span>
+            {% else %}{{ t.status_label }}{% endif %}
+          </td>
+          <td class="c nowrap">{{ t.issue_date | d }}</td>
+          <td class="c nowrap">{{ t.due_date | d if t.due_date else '常态化' }}</td>
+          <td class="c nowrap">{{ t.finish_date | d }}</td>
+          <td class="l">{% if t.doc %}{{ t.doc.source_org }}<br>{{ t.doc.doc_no }}{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="c" style="padding:24px;">暂无符合条件的任务明细</div>
+  {% endfor %}
+
+  <div class="rpt-foot">
+    <span>合计 {{ summary.total }} 项　|　责任科室 {{ by_dept_owner | length }} 个　|　共 {{ summary.total }} 条明细</span>
+    <span>制表人：____________</span>
+  </div>
+  <div class="rpt-sign two">
+    <div class="rpt-sign-cell"><span>审核人：</span><span class="rpt-sign-line"></span></div>
+    <div class="rpt-sign-cell"><span>日　期：</span><span class="rpt-sign-line"></span></div>
+  </div>
+</div>
+
+</body>
+</html>

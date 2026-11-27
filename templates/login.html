@@ -1,38 +1,428 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>登录 · {{ APP_NAME }}</title>
-  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
-  <style>
-    .login-wrap { max-width: 360px; margin: 12vh auto 0; padding: 28px 26px;
-      background: #fff; border: 1px solid var(--border-2); border-radius: 10px; }
-    .login-wrap h1 { font-size: 18px; margin: 0 0 4px; }
-    .login-wrap .sub { color: var(--text-2); font-size: 12.5px; margin-bottom: 18px; }
-    .login-wrap label { display: block; font-size: 13px; margin: 12px 0 5px; color: var(--text-1); }
-    .login-wrap input { width: 100%; box-sizing: border-box; padding: 9px 10px;
-      border: 1px solid var(--border-2); border-radius: 6px; font-size: 14px; }
-    .login-wrap .btn { width: 100%; margin-top: 18px; justify-content: center; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04140f">
+<title>登录 · {{ APP_NAME }}</title>
+<style>
+  :root{
+    --violet:#0f9d73;
+    --cyan:#4fe0b0;
+    --pink:#26c6a0;
+    --amber:#e8cf7a;
+    --line:rgba(255,255,255,.14);
+  }
+
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+  html{ height:100%; overflow-x:hidden; }
+  body{
+    height:100%;
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    color:#fff;
+    background:
+      radial-gradient(1200px 700px at 12% -10%, #073d2e 0%, transparent 60%),
+      radial-gradient(900px 600px at 92% 8%, #053a35 0%, transparent 62%),
+      radial-gradient(900px 700px at 50% 118%, #0a2e26 0%, transparent 65%),
+      linear-gradient(170deg, #030f0b 0%, #061a13 45%, #04130e 100%);
+    background-attachment:fixed;
+    overflow-x:hidden;
+    min-height:100vh; min-height:100dvh;
+  }
+
+  /* ============ 背景层：极光斑 + 网格 + 星点 ============ */
+  .bg{ position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:0; }
+
+  .aurora{
+    position:absolute; border-radius:50%; filter:blur(72px); opacity:.72;
+    mix-blend-mode:screen; will-change:transform;
+  }
+  .a1{ width:52vmax; height:52vmax; left:-16vmax; top:-14vmax;
+       background:radial-gradient(circle at 35% 35%, #0f9d73, transparent 68%);
+       animation:drift1 22s ease-in-out infinite; }
+  .a2{ width:46vmax; height:46vmax; right:-14vmax; top:6vmax;
+       background:radial-gradient(circle at 60% 40%, #1fbf8f, transparent 66%);
+       animation:drift2 26s ease-in-out infinite; }
+  .a3{ width:44vmax; height:44vmax; left:22vmax; bottom:-20vmax;
+       background:radial-gradient(circle at 50% 50%, #0ea672, transparent 66%);
+       animation:drift3 30s ease-in-out infinite; }
+  .a4{ width:26vmax; height:26vmax; right:16vmax; bottom:-8vmax;
+       background:radial-gradient(circle at 50% 50%, #d8b95c, transparent 64%);
+       opacity:.5; animation:drift2 34s ease-in-out infinite reverse; }
+
+  @keyframes drift1{ 50%{ transform:translate3d(9vmax,6vmax,0) scale(1.14); } }
+  @keyframes drift2{ 50%{ transform:translate3d(-8vmax,7vmax,0) scale(1.1); } }
+  @keyframes drift3{ 50%{ transform:translate3d(6vmax,-7vmax,0) scale(1.16); } }
+
+  .grid{
+    position:absolute; inset:0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,.055) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.055) 1px, transparent 1px);
+    background-size:44px 44px;
+    -webkit-mask-image:radial-gradient(120% 80% at 50% 20%, #000 0%, transparent 78%);
+    mask-image:radial-gradient(120% 80% at 50% 20%, #000 0%, transparent 78%);
+  }
+
+  .spark{
+    position:absolute; border-radius:50%; background:#fff;
+    box-shadow:0 0 8px rgba(255,255,255,.9), 0 0 18px rgba(26,198,160,.85);
+    animation:twinkle 4s ease-in-out infinite;
+  }
+  @keyframes twinkle{
+    0%,100%{ opacity:0; transform:scale(.4); }
+    45%{ opacity:.95; transform:scale(1); }
+  }
+
+  /* ============ 布局 ============ */
+  .shell{
+    position:relative; z-index:1;
+    min-height:100vh; min-height:100dvh;
+    display:flex; align-items:center; justify-content:center;
+    padding:calc(16px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));
+  }
+  .wrap{
+    width:min(948px,100%);
+    display:grid; grid-template-columns:1fr; gap:20px; align-items:center;
+  }
+  @media (min-width:920px){
+    .wrap{ grid-template-columns:1fr .86fr; gap:44px; }
+  }
+
+  /* ============ 左侧品牌区 ============ */
+  .hero{ text-align:center; position:relative; }
+  @media (min-width:920px){ .hero{ text-align:left; } }
+
+  .pill{
+    display:inline-flex; align-items:center; gap:7px;
+    padding:6px 13px 6px 10px; border-radius:999px;
+    font-size:12px; letter-spacing:.04em; color:#b8e8d4;
+    background:rgba(255,255,255,.07);
+    border:1px solid rgba(255,255,255,.16);
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  }
+  .dot{
+    width:7px; height:7px; border-radius:50%;
+    background:var(--cyan); box-shadow:0 0 10px var(--cyan);
+    animation:pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse{ 50%{ opacity:.35; transform:scale(.75); } }
+
+  .hero h1{
+    margin:14px 0 9px;
+    font-size:clamp(28px,7.2vw,52px);
+    line-height:1.08; font-weight:800; letter-spacing:-.01em;
+    background:linear-gradient(100deg,#ffffff 4%,#a8e6cc 30%,#8ef0cd 58%,#b8f0d8 88%,#ffffff 100%);
+    background-size:220% 100%;
+    -webkit-background-clip:text; background-clip:text;
+    color:transparent;
+    animation:flow 9s linear infinite;
+    filter:drop-shadow(0 6px 28px rgba(15,157,115,.5));
+  }
+  @keyframes flow{ to{ background-position:220% 0; } }
+
+  .hero .en{
+    font-size:11.5px; letter-spacing:.42em; text-indent:.42em; color:rgba(255,255,255,.45);
+    text-transform:uppercase; margin-bottom:14px;
+  }
+  .hero p{
+    margin:0 auto; max-width:420px;
+    font-size:13.5px; line-height:1.85; color:rgba(255,255,255,.6);
+  }
+  .hero .tags{
+    display:flex; flex-wrap:wrap; gap:7px; justify-content:center;
+    margin:16px auto 0; max-width:272px;
+  }
+  @media (min-width:920px){ .hero .tags{ justify-content:flex-start; max-width:none; margin-left:0; } }
+  .tags span{
+    font-size:11px; padding:5px 10px; border-radius:8px;
+    color:rgba(255,255,255,.78);
+    background:linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.03));
+    border:1px solid rgba(255,255,255,.12);
+  }
+  @media (min-width:920px){ .tags span{ font-size:11.5px; padding:5px 11px; } }
+
+  /* ============ 右侧登录卡 ============ */
+  .card-wrap{ position:relative; width:100%; max-width:412px; margin:0 auto; }
+  .card-wrap::before{
+    content:""; position:absolute; inset:-18px; z-index:-1; border-radius:36px;
+    background:conic-gradient(from 0deg, rgba(15,157,115,.7), rgba(79,224,176,.62), rgba(38,198,160,.7), rgba(232,207,122,.5), rgba(15,157,115,.7));
+    filter:blur(32px); opacity:.7;
+    animation:spin 16s linear infinite;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  .card{
+    position:relative;
+    border-radius:24px;
+    padding:24px 20px 20px;
+    background:linear-gradient(165deg, rgba(14,52,41,.88), rgba(6,26,20,.92));
+    border:1px solid var(--line);
+    box-shadow:
+      0 26px 60px -20px rgba(0,0,0,.9),
+      0 0 0 1px rgba(255,255,255,.04) inset,
+      0 1px 0 rgba(255,255,255,.16) inset;
+    backdrop-filter:blur(20px) saturate(140%);
+    -webkit-backdrop-filter:blur(20px) saturate(140%);
+  }
+  @media (min-width:520px){ .card{ padding:28px 26px 22px; } }
+
+  .card-top{ display:flex; align-items:center; gap:11px; margin-bottom:18px; }
+  .logo{
+    width:44px; height:44px; flex:0 0 auto; border-radius:13px;
+    display:grid; place-items:center;
+    background:linear-gradient(140deg,#2fc99a,#4fe0b0 55%,#26c6a0);
+    box-shadow:0 8px 22px -8px rgba(15,157,115,.95);
+  }
+  .logo svg{ width:24px; height:24px; }
+  .card-top .t1{ font-size:15.5px; font-weight:700; letter-spacing:.02em; }
+  .card-top .t2{ font-size:11.5px; color:rgba(255,255,255,.45); margin-top:2px; }
+
+  /* 登录失败提示 */
+  .alert{
+    display:flex; align-items:center; gap:8px;
+    margin-bottom:14px; padding:10px 12px; border-radius:12px;
+    font-size:12.5px; line-height:1.4;
+    color:#ffd7e0;
+    background:linear-gradient(180deg, rgba(255,79,122,.22), rgba(255,79,122,.1));
+    border:1px solid rgba(255,79,122,.5);
+    box-shadow:0 0 22px -8px rgba(255,79,122,.9);
+  }
+  .alert svg{ flex:0 0 auto; }
+
+  /* 密码错误时抖一下，提示"输错了" */
+  @keyframes shake{
+    10%,90%{ transform:translateX(-2px); }
+    20%,80%{ transform:translateX(4px); }
+    30%,50%,70%{ transform:translateX(-6px); }
+    40%,60%{ transform:translateX(6px); }
+  }
+  body.has-err .card{ animation:shake .55s ease-in-out; }
+
+  .field{ position:relative; margin-bottom:13px; }
+  .field > svg.ico{
+    position:absolute; left:14px; top:50%; transform:translateY(-50%);
+    width:17px; height:17px; opacity:.5; pointer-events:none;
+  }
+  .field input{
+    width:100%; height:50px; border-radius:14px;
+    border:1px solid rgba(255,255,255,.13);
+    background:rgba(255,255,255,.055);
+    color:#fff; font-size:15px; padding:0 14px 0 42px;
+    transition:border-color .22s, box-shadow .22s, background .22s;
+    font-family:inherit;
+  }
+  .field input::placeholder{ color:rgba(255,255,255,.32); }
+  .field input:focus{
+    outline:none; background:rgba(255,255,255,.1);
+    border-color:rgba(26,198,160,.85);
+    box-shadow:0 0 0 4px rgba(26,198,160,.2), 0 0 22px rgba(79,224,176,.28);
+  }
+  .field .eye{
+    position:absolute; right:8px; top:50%; transform:translateY(-50%);
+    width:34px; height:34px; border:0; border-radius:9px; cursor:pointer;
+    background:transparent; color:rgba(255,255,255,.5); display:grid; place-items:center;
+  }
+  .field .eye:active{ background:rgba(255,255,255,.08); }
+
+  .hint-line{
+    margin:0 0 15px; font-size:11.5px; line-height:1.6;
+    text-align:center; color:rgba(255,255,255,.42);
+  }
+
+  .btn{
+    position:relative; width:100%; height:52px; border:0; border-radius:14px;
+    font-family:inherit; font-size:16px; font-weight:800; letter-spacing:.22em; text-indent:.22em;
+    color:#061a13; cursor:pointer; overflow:hidden;
+    background:linear-gradient(96deg,#5ad3a0 0%,#22c08d 46%,#7ce0b8 100%);
+    box-shadow:0 14px 34px -12px rgba(15,157,115,.95), 0 0 0 1px rgba(255,255,255,.22) inset;
+    transition:transform .15s, box-shadow .25s, filter .25s;
+  }
+  .btn::after{
+    content:""; position:absolute; top:-40%; bottom:-40%; width:44%;
+    background:linear-gradient(100deg, transparent, rgba(255,255,255,.66), transparent);
+    transform:translateX(-260%) skewX(-16deg);
+    animation:sheen 3.4s ease-in-out infinite;
+  }
+  @keyframes sheen{ 0%,62%{ transform:translateX(-260%) skewX(-16deg); } 100%{ transform:translateX(320%) skewX(-16deg); } }
+  .btn:active{ transform:translateY(1px) scale(.994); box-shadow:0 8px 20px -12px rgba(15,157,115,.9); }
+  .btn[disabled]{ filter:saturate(.55) brightness(.9); cursor:default; }
+  .btn[disabled]::after{ animation:none; }
+
+  .card-foot{
+    margin-top:15px; padding-top:13px; border-top:1px solid rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;
+    font-size:11px; color:rgba(255,255,255,.35);
+  }
+
+  .page-foot{
+    margin-top:26px; text-align:center; font-size:11px;
+    color:rgba(255,255,255,.26); letter-spacing:.06em; line-height:1.9;
+  }
+  @media (min-width:920px){ .page-foot{ text-align:left; } }
+
+  @media (prefers-reduced-motion:reduce){
+    *{ animation:none !important; transition:none !important; }
+  }
+
+  /* 手机端：模糊半径收小，低端安卓不掉帧 */
+  @media (max-width:640px){
+    .aurora{ filter:blur(52px); }
+    .a4{ display:none; }
+    .hero .tags{ margin-top:14px; }
+    .page-foot{ margin-top:22px; }
+  }
+</style>
 </head>
-<body>
-  <div class="login-wrap">
-    <h1>任务管理系统</h1>
-    <div class="sub">公文督办 · 台账打印 · 请登录后使用</div>
+<body class="{% if err %}has-err{% endif %}">
 
-    {% if err %}
-    <div class="flash err">{{ err }}</div>
-    {% endif %}
+<div class="bg">
+  <div class="aurora a1"></div>
+  <div class="aurora a2"></div>
+  <div class="aurora a3"></div>
+  <div class="aurora a4"></div>
+  <div class="grid"></div>
+</div>
 
-    <form method="post" action="/login">
-      <input type="hidden" name="next" value="{{ next }}">
-      <label>用户名</label>
-      <input type="text" name="username" autofocus required>
-      <label>密码</label>
-      <input type="password" name="password" required>
-      <button class="btn primary" type="submit">登录</button>
-    </form>
+<div class="shell">
+  <div class="wrap">
+
+    <!-- 左：品牌区 -->
+    <div class="hero">
+      <div class="pill"><span class="dot"></span>v{{ APP_VERSION }} · 内部系统 · 仅限授权人员</div>
+      <h1>{{ APP_NAME }}</h1>
+      <div class="en">Task Hub</div>
+      <p>从任务登记到办理归档，全过程留痕。<br>电话、微信群里说不清的事，交给它。</p>
+      <div class="tags">
+        <span>任务登记</span>
+        <span>分段拆解</span>
+        <span>会签审核</span>
+        <span>一键打印</span>
+        <span>操作留痕</span>
+      </div>
+    </div>
+
+    <!-- 右：登录卡 -->
+    <div class="card-wrap">
+      <div class="card">
+        <div class="card-top">
+          <div class="logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#061a13" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.3l-5.8 3.1 1.1-6.4L2.6 9.4l6.5-.9z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="t1">欢迎回来</div>
+            <div class="t2">用院内账号登录，无需注册</div>
+          </div>
+        </div>
+
+        {% if err %}
+        <div class="alert" role="alert">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ff8fa8" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2"/><path d="M12 16.4h.01"/>
+          </svg>
+          <span>{{ err }}</span>
+        </div>
+        {% endif %}
+
+        <form method="post" action="/login" autocomplete="on">
+          <input type="hidden" name="next" value="{{ next }}">
+
+          <div class="field">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a8e6cc" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c1.4-3.9 4.2-5.6 7.5-5.6s6.1 1.7 7.5 5.6"/>
+            </svg>
+            <input type="text" name="username" placeholder="账号 / 工号" autocomplete="username"
+                   autofocus required>
+          </div>
+
+          <div class="field">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a8e6cc" stroke-width="2" stroke-linecap="round">
+              <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.6"/><path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5"/>
+            </svg>
+            <input id="pwd" type="password" name="password" placeholder="登录密码"
+                   autocomplete="current-password" required>
+            <button class="eye" type="button" id="eye" aria-label="显示密码">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="hint-line">忘记密码或账号有问题？联系信息科重置</div>
+
+          <button class="btn" type="submit" id="submitBtn">登 录</button>
+        </form>
+
+        <div class="card-foot">
+          <span>数据存院内 · 不外传</span>
+        </div>
+      </div>
+
+      <div class="page-foot">
+        内部系统 · 账号仅限本人使用，操作全程留痕<br>
+        建议使用 Chrome / Edge / 微信内置浏览器打开
+      </div>
+    </div>
+
   </div>
+</div>
+
+<script>
+(function(){
+  /* 星点 */
+  var bg = document.querySelector('.bg');
+  for (var i = 0; i < 26; i++){
+    var s = document.createElement('i');
+    s.className = 'spark';
+    var sz = Math.random() * 2.4 + 1;
+    s.style.width = sz + 'px';
+    s.style.height = sz + 'px';
+    s.style.left = (Math.random() * 100) + '%';
+    s.style.top = (Math.random() * 88) + '%';
+    s.style.animationDelay = (Math.random() * 5).toFixed(2) + 's';
+    s.style.animationDuration = (3 + Math.random() * 4).toFixed(2) + 's';
+    bg.appendChild(s);
+  }
+
+  /* 极光视差：手机感应重力，桌面跟随鼠标 */
+  var a1 = document.querySelector('.a1'), a2 = document.querySelector('.a2');
+  function parallax(x, y){
+    a1.style.translate = (x * 16) + 'px ' + (y * 16) + 'px';
+    a2.style.translate = (x * -22) + 'px ' + (y * -22) + 'px';
+  }
+  if (window.DeviceOrientationEvent){
+    window.addEventListener('deviceorientation', function(e){
+      var x = Math.max(-1, Math.min(1, (e.gamma || 0) / 35));
+      var y = Math.max(-1, Math.min(1, ((e.beta || 0) - 45) / 45));
+      parallax(x, y);
+    });
+  }
+  window.addEventListener('mousemove', function(e){
+    parallax((e.clientX / window.innerWidth - .5) * 2, (e.clientY / window.innerHeight - .5) * 2);
+  });
+
+  /* 密码显隐 */
+  var pwd = document.getElementById('pwd');
+  document.getElementById('eye').addEventListener('click', function(){
+    var show = pwd.type === 'password';
+    pwd.type = show ? 'text' : 'password';
+    this.style.color = show ? '#4fe0b0' : 'rgba(255,255,255,.5)';
+  });
+
+  /* 提交后按钮进入"登录中"，防止连点（延时禁用，避免个别浏览器把提交拦掉） */
+  var btn = document.getElementById('submitBtn');
+  document.querySelector('form').addEventListener('submit', function(){
+    setTimeout(function(){
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '登录中';
+    }, 0);
+  });
+})();
+</script>
 </body>
 </html>

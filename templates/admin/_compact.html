@@ -1,0 +1,203 @@
+{#
+  后台管理页通用「紧凑 + 左右分区」样式（2026-10-26 大杨要求统一）。
+  用法：内容最外层套 <div class="adm-page">，本文件在 page-head 之前 include。
+  注意：
+  1. 只作用于 .adm-page，**不动共享 app.css**（那块属功能开发领地）。
+  2. 右栏宽度必须写在这里，不能写成内联 style="flex:0 0 250px" ——
+     内联优先级高于 @media(max-width:1100px) 的竖排规则，窄屏会死卡在 250px。
+#}
+<style>
+  /* 紧凑：卡片、表头表体、字号统一收紧 */
+  .adm-page .card { padding: 13px 15px; }
+  .adm-page .card-head { margin-bottom: 9px; }
+  .adm-page table.grid { font-size: 12.5px; }
+  .adm-page table.grid th,
+  .adm-page table.grid td { padding: 7px 9px; }
+  .adm-page .table-wrap { overflow-x: auto; }
+
+  /* 右栏 */
+  .adm-page .col-side { flex: 0 0 250px; }
+  .adm-page .col-side .form-grid,
+  .adm-page .col-side .form-grid.c4,
+  .adm-page .col-side .form-grid.c3,
+  .adm-page .col-side .form-grid.c2 { grid-template-columns: 1fr; gap: 8px; }
+  .adm-page .col-side .field label { font-size: 11.5px; }
+
+  /* 单字段新增：输入框与按钮同一行，永不折行 */
+  .adm-page .inline-add { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+  .adm-page .inline-add input[type="text"],
+  .adm-page .inline-add input[type="password"],
+  .adm-page .inline-add select { flex: 1 1 auto; min-width: 0; font-size: 12.5px; padding: 6px 8px; }
+  .adm-page .inline-add .btn { flex: 0 0 auto; }
+
+  /* 表格里「输入框 + 附注（如 同步历史）」的单元格 */
+  .adm-page .name-cell { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .adm-page .name-cell input[type="text"] { flex: 1 1 110px; min-width: 0; font-size: 12.5px; padding: 6px 8px; }
+
+  /* 页内标签条（2026-10-26：人员管理页合并工作人员/科室两个标签） */
+  .adm-page .tab-bar {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border-2);
+  }
+  .adm-page .tab-bar .tab {
+    padding: 7px 15px 8px;
+    font-size: 13px;
+    color: var(--text-2);
+    text-decoration: none;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    margin-bottom: -1px;
+  }
+  .adm-page .tab-bar .tab:hover { color: var(--text); background: var(--surface-2); }
+  .adm-page .tab-bar .tab.on {
+    color: var(--text);
+    font-weight: 600;
+    background: var(--surface);
+    border-color: var(--border-2);
+    border-bottom: 1px solid var(--surface);
+  }
+  .adm-page .tab-bar .tab-cnt {
+    font-size: 11px;
+    color: var(--text-3);
+    margin-left: 2px;
+  }
+
+  /* ---- 人员页：左科室树 + 右人员表（2026-10-26，对齐医院 HIS 习惯） ---- */
+  .adm-page .staff-layout {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    gap: 13px;
+    align-items: start;
+  }
+  .adm-page .dept-tree {
+    border: 1px solid var(--border-2);
+    border-radius: 9px;
+    background: var(--surface);
+    padding: 6px 0 8px;
+    max-height: calc(100vh - 250px);
+    overflow: auto;
+    font-size: 12.5px;
+  }
+  .adm-page .dept-tree .tree-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 2px 11px 7px;
+    font-size: 11.5px;
+    color: var(--text-3);
+    letter-spacing: .04em;
+    border-bottom: 1px solid var(--border-2);
+    margin-bottom: 4px;
+  }
+  .adm-page .dept-tree .tree-total { font-size: 11px; }
+
+  /* 左栏一行一个科室：只显示科室名 + 人数，人名一律在右边表格里 */
+  .adm-page .tree-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 11px;
+    color: var(--text-2);
+    text-decoration: none;
+    border-left: 3px solid transparent;
+  }
+  .adm-page .tree-row:hover { background: var(--surface-2); color: var(--text); }
+  .adm-page .tree-row.on {
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 600;
+    border-left-color: var(--accent, #2f6fdb);
+    padding-left: 8px;
+  }
+  .adm-page .tree-row .tree-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .adm-page .tree-row.zero .tree-name { color: var(--text-3); }
+  .adm-page .tree-row.zero.on { font-weight: 400; }
+  .adm-page .tree-cnt {
+    flex: 0 0 auto;
+    font-size: 10.5px;
+    color: var(--text-3);
+    background: var(--surface-2);
+    border-radius: 9px;
+    padding: 0 6px;
+    line-height: 16px;
+  }
+  .adm-page .tree-row.on .tree-cnt { background: var(--surface); }
+  .adm-page .tree-row .leaf-off {
+    font-style: normal;
+    font-size: 10px;
+    color: var(--text-3);
+    margin-left: 4px;
+  }
+  .adm-page .tree-leaf .leaf-off { font-style: normal; font-size: 10px; color: var(--text-3); }
+  .adm-page .tree-empty { padding: 3px 11px 5px 26px; font-size: 11.5px; color: var(--text-3); }
+
+  /* 右表：选中行（从树里点人名过来）与停用行 */
+  .adm-page table.grid tr.row-sel > td { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent, #2f6fdb); }
+  .adm-page table.grid tr.row-off > td { background: var(--surface-2); }
+  .adm-page table.grid tr.row-off td input[type="text"] { color: var(--text-3); }
+
+  /* 右表：宽屏 8 列，窄屏只留「姓名 / 科室 / 角色 / 状态 / 操作」五列
+     （1080 的笔记本上，左导航 200 + 左栏 192 之后只剩约 600px；
+      电话 / 办理痕迹 / 登录账号 都能在用户管理页或别处看到，
+      砍掉它们换来的是「保存 / 停用 / 删除」不再被推到横向滚动条外面） */
+  .adm-page .staff-table { min-width: 800px; }
+  @media (max-width: 1240px) {
+    .adm-page .staff-table { min-width: 0; }
+    .adm-page .staff-table .col-phone,
+    .adm-page .staff-table .col-refs,
+    .adm-page .staff-table .col-acct { display: none; }
+    .adm-page .staff-table .sync-lbl span { display: none; }
+  }
+
+  /* 右表头部：搜索 + 新增 */
+  .adm-page .head-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .adm-page .tree-search { display: flex; gap: 5px; align-items: center; }
+  .adm-page .tree-search input[type="text"] {
+    width: 132px;
+    font-size: 12.5px;
+    padding: 5px 8px;
+  }
+  .adm-page .add-box {
+    border: 1px dashed var(--border-2);
+    border-radius: 7px;
+    padding: 6px 10px;
+    margin-bottom: 10px;
+  }
+  .adm-page .add-box > summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--text-2);
+    list-style: none;
+  }
+  .adm-page .add-box > summary::-webkit-details-marker { display: none; }
+  .adm-page .add-box[open] > summary { margin-bottom: 8px; color: var(--text); }
+  .adm-page .add-row { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+  .adm-page .add-row input[type="text"],
+  .adm-page .add-row select {
+    font-size: 12.5px;
+    padding: 5px 8px;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .adm-page .add-row .btn { flex: 0 0 auto; }
+
+  @media (max-width: 1100px) {
+    .adm-page .col-side { flex: 1 1 auto; }
+  }
+  /* 人员页左右分栏保持得更久：1080 宽的笔记本上（左侧导航吃掉 200px）
+     如果按 1100 就竖排，左栏会整条铺满、表格被挤到下面 —— 那正是大杨截图里的毛病。 */
+  @media (max-width: 900px) {
+    .adm-page .staff-layout { grid-template-columns: 1fr; }
+    .adm-page .dept-tree { max-height: 200px; }
+  }
+</style>

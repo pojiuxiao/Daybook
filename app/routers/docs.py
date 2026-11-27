@@ -27,7 +27,9 @@ from app.models import (
 )
 from app.services import admin_service as adm
 from app.services import archive
+from app.services import oplog
 from app.services import task_service as svc
+from app.services import validators as val
 from app.templating import templates
 
 router = APIRouter(prefix="/docs", tags=["docs"])
@@ -129,6 +131,11 @@ def doc_list(
     elif has_file == "0":
         docs = [d for d in docs if not d.file_count]
 
+    # 私密事件：仅登记人本人 + 指定用户可见（管理员全局可见），其余人从列表里隐去
+    viewer = request.state.user or {}
+    if viewer:
+        docs = [d for d in docs if svc.can_view_doc(viewer, d)]
+
     return templates.TemplateResponse(
         request,
         "docs.html",
@@ -144,7 +151,7 @@ def doc_list(
 
 
 @router.get("/new")
-def doc_new(request: Request):
+def doc_new(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(
         request,
         "doc_form.html",
@@ -152,6 +159,12 @@ def doc_new(request: Request):
             "doc": None,
             "today_str": date.today().isoformat(),
             "max_upload_mb": MAX_UPLOAD_MB,
+            # 私密事件：指定可见用户的多选来源（登记人本人自动包含，无需选自己）
+            # 每个选项带「绑定人员名」，选项里用户名与人员名并排显示，便于辨认是谁
+            "users": [
+                {"username": u.username, "name": u.staff_name}
+                for u in db.query(User).filter_by(active=True).order_by(User.username).all()
+            ],
         },
     )
 
@@ -172,10 +185,13 @@ async def doc_create(
     remark: str = Form(""),
     uploader: str = Form(""),
     category: str = Form("original"),
+    is_private: str = Form(""),
+    allowed_viewers: list[str] = Form([]),
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    allowed = ",".join(u.strip() for u in allowed_viewers if u and u.strip())
     doc = IncomingDoc(
         title=title.strip(),
         doc_no=doc_no.strip(),
@@ -189,8 +205,21 @@ async def doc_create(
         summary=summary.strip(),
         remark=remark.strip(),
         created_by=(user.username if user else ""),
+        is_private=(is_private == "1" or is_private == "on"),
+        allowed_viewers=allowed,
     )
     db.add(doc)
+    db.flush()
+    oplog.log(
+        db,
+        entity="doc",
+        entity_id=doc.id,
+        entity_label=_doc_label(doc),
+        action="create",
+        summary=f"登记事件「{doc.title}」",
+        detail=f"密级 {doc.secrecy}；紧急程度 {doc.urgency}；重要程度 {doc.importance}",
+        operator=(user.username if user else ""),
+    )
     db.commit()
     db.refresh(doc)
 
@@ -230,12 +259,22 @@ def doc_detail(
     if not doc:
         return RedirectResponse("/docs", status_code=303)
 
-    tasks = (
-        db.query(Task)
-        .filter(Task.doc_id == doc.id)
-        .order_by(Task.issue_date.nullslast(), Task.id)
-        .all()
-    )
+    # 私密事件：仅登记人本人 + 指定用户可见（管理员全局可见），无权者跳回列表
+    # 注意：本路由已有 `user`(ORM 对象) 参数，这里用独立变量 viewer，避免覆盖
+    viewer = request.state.user or {}
+    if not svc.can_view_doc(viewer, doc):
+        return RedirectResponse(
+            "/docs?err=" + quote("该事件为私密事件，您没有查看权限。"), status_code=303
+        )
+
+    # 已拆任务同样受可见性约束：普通用户只看责任科室或办理科室是自己的任务项；
+    # 私密事件拆出的任务继承「指定用户可见」，不在允许名单里的看不到
+    vdept = svc.viewer_dept_for(viewer)
+    tasks_q = db.query(Task).filter(Task.doc_id == doc.id)
+    if vdept:
+        tasks_q = tasks_q.filter(or_(Task.dept == vdept, Task.handle_dept == vdept))
+    tasks = tasks_q.order_by(Task.issue_date.nullslast(), Task.id).all()
+    tasks = [t for t in tasks if svc.can_view_task(viewer, t, vdept)]
     return templates.TemplateResponse(
         request,
         "doc_detail.html",
@@ -258,29 +297,34 @@ def doc_detail(
                 .order_by(Staff.dept)
                 .all()
             ],
+            # 人员 → 科室 映射：拆解/编辑任务项时选中责任人，责任科室自动带进来
+            "staff_dept": {
+                s.name: (s.dept or "")
+                for s in db.query(Staff)
+                .filter(Staff.active.is_(True))
+                .order_by(Staff.dept)
+                .all()
+            },
+            # 科室 → 人员 反向映射：选科室后人员栏只列该科室人员（需求3）
+            "dept_staffs": {
+                d.name: [
+                    s.name
+                    for s in db.query(Staff)
+                    .filter(Staff.active.is_(True), Staff.dept == d.name)
+                    .order_by(Staff.name)
+                    .all()
+                ]
+                for d in db.query(Department)
+                .filter(Department.active.is_(True))
+                .order_by(Department.sort)
+                .all()
+            },
+            # 当前登录用户科室：拆解表单责任科室默认填本人科室（需求1 保留）
+            "user_dept": (viewer or {}).get("dept", ""),
             "categories": [
                 ("original", "事件原件"), ("attachment", "事件附件"), ("evidence", "办理佐证")
             ],
             "max_upload_mb": MAX_UPLOAD_MB,
-            # 任务类型：一类任务 = 一套固定步骤。拆解时选类型，整套阶段自动铺好
-            "task_types": adm.list_task_types(db, only_active=True),
-            "type_steps_json": {
-                str(t.id): {
-                    "name": t.name,
-                    "steps": [
-                        {
-                            "name": s.name,
-                            "dept": s.dept,
-                            "owner": s.owner,
-                            "days": s.days,
-                            "deliverable": s.deliverable,
-                        }
-                        for s in t.steps
-                        if s.active
-                    ],
-                }
-                for t in adm.list_task_types(db, only_active=True)
-            },
             "up_ok": up_ok,
             "up_err": up_err,
             "up_note": up_note,
@@ -289,6 +333,11 @@ def doc_detail(
             # 事件内容只有登记者本人（或管理员）能改
             "can_edit_doc": _can_edit_doc(doc, user),
             "creator_name": _creator_name(db, doc.created_by),
+            # 私密事件编辑弹窗：指定可见用户的多选来源（带绑定人员名，并排显示）
+            "users": [
+                {"username": u.username, "name": u.staff_name}
+                for u in db.query(User).filter_by(active=True).order_by(User.username).all()
+            ],
         },
     )
 
@@ -303,6 +352,29 @@ def _can_edit_doc(doc: IncomingDoc, user) -> bool:
     if user.role == "admin":
         return True
     return bool(doc.created_by) and doc.created_by == user.username
+
+
+# 事件字段的中文名（审计日志按这个顺序拼"旧值 → 新值"）
+_DOC_FIELDS = {
+    "title": "标题",
+    "doc_no": "文号",
+    "source_org": "事件单位",
+    "received_date": "收文日期",
+    "deadline": "办理时限",
+    "secrecy": "密级",
+    "urgency": "紧急程度",
+    "importance": "重要程度",
+    "supervisor": "督办层级",
+    "summary": "要求摘要",
+    "remark": "备注",
+    "is_private": "是否私密",
+    "allowed_viewers": "指定可见用户",
+}
+
+
+def _doc_label(doc: IncomingDoc) -> str:
+    """审计日志里认得出来的事件标识：文号 + 标题（事件删了以后日志还看得懂）。"""
+    return f"{doc.doc_no} {doc.title}".strip()
 
 
 def _creator_name(db: Session, username: str) -> str:
@@ -327,6 +399,8 @@ async def doc_edit(
     supervisor: str = Form(""),
     summary: str = Form(""),
     remark: str = Form(""),
+    is_private: str = Form(""),
+    allowed_viewers: list[str] = Form([]),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -346,6 +420,9 @@ async def doc_edit(
             f"/docs/{doc_id}?err=" + quote("事件标题不能为空。"), status_code=303
         )
 
+    # 改之前先留一份旧值：审计要的是"从什么改成什么"，改完再取就晚了
+    old = {key: getattr(doc, key) for key in _DOC_FIELDS}
+
     doc.title = title.strip()
     doc.doc_no = doc_no.strip()
     doc.source_org = source_org.strip()
@@ -357,10 +434,28 @@ async def doc_edit(
     doc.supervisor = supervisor.strip()
     doc.summary = summary.strip()
     doc.remark = remark.strip()
+    doc.is_private = (is_private == "1" or is_private == "on")
+    doc.allowed_viewers = ",".join(u.strip() for u in allowed_viewers if u and u.strip())
+
+    detail = oplog.diff_fields(
+        old, {key: getattr(doc, key) for key in _DOC_FIELDS}, _DOC_FIELDS
+    )
+    if detail:
+        oplog.log(
+            db,
+            entity="doc",
+            entity_id=doc.id,
+            entity_label=_doc_label(doc),
+            action="update",
+            summary="修改事件内容",
+            detail=detail,
+            operator=(user.username if user else ""),
+        )
     db.commit()
 
+    msg = "事件内容已保存。" if not detail else f"事件内容已保存。改动：{detail}"
     return RedirectResponse(
-        f"/docs/{doc_id}?msg=" + quote("事件内容已保存。"), status_code=303
+        f"/docs/{doc_id}?msg=" + quote(msg[:400]), status_code=303
     )
 
 
@@ -478,10 +573,12 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
     form = await request.form()
     titles = form.getlist("title")
     depts = form.getlist("dept")
+    handle_depts = form.getlist("handle_dept")
     owners = form.getlist("owner")
     dues = form.getlist("due")
     prios = form.getlist("priority")
     deliverables = form.getlist("deliverable")
+    contents = form.getlist("content")  # 每行的任务内容（可留空）
     type_sel = form.getlist("type_id")  # 每行选的任务类型
 
     def pick(seq, i, default=""):
@@ -490,8 +587,28 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
     # 只认**启用中**的类型，且按 id 严格映射 —— 提交上来的 id 一律不当信任
     type_by_id = {str(t.id): t for t in adm.list_task_types(db, only_active=True)}
 
+    # 先整批校验、再落库：宁可整批退回，也不要建一半（半成品撤起来更麻烦）。
+    # 只校验**手填**的时限：没填时回落成事件时限，那是补登记历史文，过去日期是正常的。
+    problems: list[str] = []
+    for i, raw_title in enumerate(titles):
+        if not (raw_title or "").strip():
+            continue
+        # 拆解行的「完成时限」默认沿用事件时限，老事件/补登事件必然早于今天，
+        # 不能用「今天」去卡（否则沿用默认时限提交会被整批退回）。时限只作为
+        # 展示字段，不在拆解环节做早晚校验——这是与改动前一致的行为。
+        err = val.check_task_fields(db, owner=pick(owners, i), dept=pick(depts, i))
+        if err:
+            problems.append(f"第 {i + 1} 行 {err}")
+    if problems:
+        more = f"（另有 {len(problems) - 5} 行同类问题）" if len(problems) > 5 else ""
+        return RedirectResponse(
+            f"/docs/{doc_id}?err=" + quote("；".join(problems[:5]) + more + "　本次未创建任何任务。"),
+            status_code=303,
+        )
+
     created = 0
     phased = 0
+    made: list[str] = []
     for i, raw_title in enumerate(titles):
         title = (raw_title or "").strip()
         if not title:
@@ -502,18 +619,23 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
         task = Task(
             code=svc.next_task_code(db),
             title=title,
-            content="",
+            content=pick(contents, i),
             deliverable=pick(deliverables, i),
             doc_id=doc.id,
             relation="normal",
             type_id=ttype.id if ttype else None,
             dept=pick(depts, i),
+            handle_dept=pick(handle_depts, i),
             owner=pick(owners, i),
             priority=pick(prios, i, "mid") or "mid",
             issue_date=date.today(),
             due_date=due_date,
             status="not_started",
             progress=0,
+            # 私密事件拆出的任务继承同一套可见性：仅创建人+指定用户可见
+            is_private=doc.is_private,
+            allowed_viewers=doc.allowed_viewers,
+            created_by=doc.created_by,
         )
         db.add(task)
         db.flush()
@@ -534,6 +656,20 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
             )
         )
         created += 1
+        made.append(f"{task.code} {title}")
+
+    if created:
+        me = get_current_user(request, db)
+        oplog.log(
+            db,
+            entity="doc",
+            entity_id=doc.id,
+            entity_label=_doc_label(doc),
+            action="update",
+            summary=f"拆解生成 {created} 条任务",
+            detail="、".join(made[:10]) + ("……" if len(made) > 10 else ""),
+            operator=(me.username if me else ""),
+        )
 
     db.commit()
     return RedirectResponse(
@@ -547,7 +683,9 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
 # (模型属性名, 展示名)。属性名必须与 Task 模型字段一致，setattr 才落得到实处
 _TASK_FIELDS = [
     ("title", "任务名称"),
+    ("content", "任务内容"),
     ("dept", "责任科室"),
+    ("handle_dept", "办理科室"),
     ("owner", "责任人"),
     ("due_date", "完成时限"),
     ("priority", "优先级"),
@@ -576,12 +714,26 @@ async def doc_task_update(doc_id: int, tid: int, request: Request, db: Session =
 
     new = {
         "title": title,
+        # 老表单/接口没带这个字段时保持原值，不能因为少传就清空已写的任务内容
+        "content": (form.get("content") if form.get("content") is not None else task.content or "").strip(),
         "dept": (form.get("dept") or "").strip(),
+        "handle_dept": (form.get("handle_dept") or "").strip(),
         "owner": (form.get("owner") or "").strip(),
         "due_date": _as_date(form.get("due") or ""),
         "priority": priority,
         "deliverable": (form.get("deliverable") or "").strip(),
     }
+    err = val.check_task_fields(db, owner=new["owner"], dept=new["dept"])
+    if not err and new["due_date"] != task.due_date:
+        # 只有真动了时限才查先后：存量脏数据仍能改别的字段，不至于整条锁死
+        err = val.check_date_range(
+            new["due_date"], issue=task.issue_date, issue_label="下达日期"
+        )
+    if err:
+        return RedirectResponse(
+            f"/docs/{doc_id}?err=" + quote(err + "未保存修改。"), status_code=303
+        )
+
     old = {key: getattr(task, key) for key, _ in _TASK_FIELDS}
 
     changed = [label for key, label in _TASK_FIELDS if new[key] != old[key]]
@@ -598,6 +750,18 @@ async def doc_task_update(doc_id: int, tid: int, request: Request, db: Session =
                 operator=operator,
             )
         )
+        # 办理记录只说"改了责任人"，审计日志要说清"从谁改成谁"
+        me = get_current_user(request, db)
+        oplog.log(
+            db,
+            entity="task",
+            entity_id=task.id,
+            entity_label=f"{task.code} {task.title}",
+            action="update",
+            summary="修改任务项：" + "、".join(changed),
+            detail=oplog.diff_fields(old, new, dict(_TASK_FIELDS)),
+            operator=(me.username if me else operator),
+        )
         db.commit()
         return RedirectResponse(
             f"/docs/{doc_id}?msg=" + quote(f"任务项 {task.code} 已修改（{'、'.join(changed)}），已留痕"),
@@ -609,7 +773,9 @@ async def doc_task_update(doc_id: int, tid: int, request: Request, db: Session =
 
 
 @router.post("/{doc_id}/tasks/{tid}/delete")
-def doc_task_delete(doc_id: int, tid: int, db: Session = Depends(get_db)):
+def doc_task_delete(
+    doc_id: int, tid: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+):
     """删除拆解出来的任务项。只有尚未开始办理的才允许删，办理中的走状态机。"""
     doc = db.get(IncomingDoc, doc_id)
     task = db.get(Task, tid)
@@ -624,6 +790,16 @@ def doc_task_delete(doc_id: int, tid: int, db: Session = Depends(get_db)):
         )
 
     code, title = task.code, task.title
+    oplog.log(
+        db,
+        entity="task",
+        entity_id=task.id,
+        entity_label=f"{code} {title}",
+        action="delete",
+        summary=f"删除任务项 {code}「{title}」",
+        detail=f"所属事件：{_doc_label(doc)}；删除时状态：{task.status_label}",
+        operator=(user.username if user else ""),
+    )
     db.delete(task)  # 阶段/日志/材料随 cascade 一并清掉
     db.commit()
     return RedirectResponse(
@@ -632,7 +808,7 @@ def doc_task_delete(doc_id: int, tid: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{doc_id}/delete")
-def doc_delete(doc_id: int, db: Session = Depends(get_db)):
+def doc_delete(doc_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
@@ -646,6 +822,17 @@ def doc_delete(doc_id: int, db: Session = Depends(get_db)):
 
     # 磁盘上的存档文件一并清掉，别留孤儿文件
     archive.delete_all_files(doc)
+
+    oplog.log(
+        db,
+        entity="doc",
+        entity_id=doc.id,
+        entity_label=_doc_label(doc),
+        action="delete",
+        summary=f"删除事件「{doc.title}」",
+        detail=f"同时删除 {len(doc.tasks)} 条未开始办理的任务项",
+        operator=(user.username if user else ""),
+    )
 
     for t in list(doc.tasks):
         db.delete(t)

@@ -50,7 +50,7 @@
               <td class="title-cell">科室</td>
               <td>{{ overview.depts }}</td>
               <td>{{ overview.inactive_depts if overview.inactive_depts else '—' }}</td>
-              <td class="actions"><a href="/admin/depts">维护</a></td>
+              <td class="actions"><a href="/admin/staffs?tab=depts">维护</a></td>
             </tr>
             <tr>
               <td class="title-cell">人员</td>
@@ -150,16 +150,6 @@
         <a class="btn small" href="/defs">周期定义</a>
       </div>
     </div>
-
-    {% if request.state.user and request.state.user.role == 'admin' %}
-    <div class="card">
-      <div class="card-head"><h2>系统管理</h2></div>
-      <div class="btn-row">
-        <a class="btn small primary" href="/admin/users">用户与权限</a>
-      </div>
-      <div class="help" style="font-size:11.5px;color:var(--text-3);margin-top:8px;">新建账号、设角色、给特权用户勾选后台模块权限</div>
-    </div>
-    {% endif %}
   </div>
 </div>
 {% endblock %}

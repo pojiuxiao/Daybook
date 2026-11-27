@@ -34,6 +34,8 @@ from app.models import (
     DocFile,
     Department,
     IncomingDoc,
+    ROLE_LABELS,
+    Setting,
     Staff,
     Task,
     TaskAttachment,
@@ -43,6 +45,7 @@ from app.models import (
     TaskPhase,
     TaskType,
     TaskTypeStep,
+    User,
 )
 from app.services.archive import human_size
 
@@ -116,6 +119,30 @@ class AdminError(Exception):
 
 # ================================================================ 字典
 
+
+# ================================================================ 审核模式
+
+def get_approval_mode(db: Session) -> str:
+    """读取审核模式（self / strict），缺省 self。"""
+    from app.services.approval import SELF, VALID_MODES
+
+    row = db.query(Setting).filter_by(key="approval_mode").first()
+    v = row.value if row else SELF
+    return v if v in VALID_MODES else SELF
+
+
+def set_approval_mode(db: Session, mode: str) -> None:
+    """写入审核模式（self / strict），幂等。"""
+    row = db.query(Setting).filter_by(key="approval_mode").first()
+    if row is None:
+        row = Setting(key="approval_mode", value=mode, value_type="str", label="审核模式")
+        db.add(row)
+    else:
+        row.value = mode
+    db.commit()
+
+
+# ================================================================ 字典默认值
 
 def ensure_dict_defaults() -> None:
     """首次运行时写入字典出厂值。已有数据的分类一律不动。"""
@@ -569,6 +596,10 @@ def dept_index(db: Session) -> dict[str, dict]:
     by_dept = dict(
         db.query(Task.dept, func.count(Task.id)).group_by(Task.dept).all()
     )
+    # 阶段承办科室也单独存名字：任务的科室改了、阶段的没改时，这里能查出来
+    by_phase = dict(
+        db.query(TaskPhase.dept, func.count(TaskPhase.id)).group_by(TaskPhase.dept).all()
+    )
     by_def = dict(
         db.query(TaskDef.dept, func.count(TaskDef.id)).group_by(TaskDef.dept).all()
     )
@@ -585,14 +616,22 @@ def dept_index(db: Session) -> dict[str, dict]:
                 co[piece] = co.get(piece, 0) + 1
 
     idx: dict[str, dict] = {}
-    for name in set(by_dept) | set(by_def) | set(by_staff) | set(co):
+    for name in set(by_dept) | set(by_phase) | set(by_def) | set(by_staff) | set(co):
         if not name:
             continue
         t = by_dept.get(name, 0)
+        p = by_phase.get(name, 0)
         d = by_def.get(name, 0)
         s = by_staff.get(name, 0)
         c = co.get(name, 0)
-        idx[name] = {"tasks": t, "defs": d, "staffs": s, "co_depts": c, "total": t + d + s + c}
+        idx[name] = {
+            "tasks": t,
+            "phases": p,
+            "defs": d,
+            "staffs": s,
+            "co_depts": c,
+            "total": t + p + d + s + c,
+        }
     return idx
 
 
@@ -600,7 +639,9 @@ def list_depts(db: Session) -> list[dict]:
     idx = dept_index(db)
     rows = []
     for d in db.query(Department).order_by(Department.sort, Department.id).all():
-        refs = idx.get(d.name, {"tasks": 0, "defs": 0, "staffs": 0, "co_depts": 0, "total": 0})
+        refs = idx.get(
+            d.name, {"tasks": 0, "phases": 0, "defs": 0, "staffs": 0, "co_depts": 0, "total": 0}
+        )
         rows.append({"dept": d, "refs": refs})
     return rows
 
@@ -626,7 +667,7 @@ def create_dept(db: Session, name: str) -> Department:
 
 
 def update_dept(db: Session, dept: Department, name: str, sync_history: bool = False) -> int:
-    """改科室名。sync_history 时把历史任务/定义/人员里的旧名一起改掉。"""
+    """改科室名。sync_history 时把历史任务/阶段/定义/人员里的旧名一起改掉。"""
     new = (name or "").strip()
     if not new:
         raise AdminError("科室名称不能为空。")
@@ -641,18 +682,55 @@ def update_dept(db: Session, dept: Department, name: str, sync_history: bool = F
         synced += db.query(Task).filter(Task.dept == old).update(
             {Task.dept: new}, synchronize_session=False
         )
+        # 阶段承办科室：老版本漏了这一处，改名后阶段的科室成了下拉里查不到的孤儿
+        synced += db.query(TaskPhase).filter(TaskPhase.dept == old).update(
+            {TaskPhase.dept: new}, synchronize_session=False
+        )
         synced += db.query(TaskDef).filter(TaskDef.dept == old).update(
             {TaskDef.dept: new}, synchronize_session=False
         )
         synced += db.query(Staff).filter(Staff.dept == old).update(
             {Staff.dept: new}, synchronize_session=False
         )
+        db.flush()
+
+        # 协办科室是逗号分隔串，只能逐段比对替换 —— 不能用 SQL replace，
+        # 否则「信息科」会误伤「信息科中心」这种同前缀科室。
+        for t in db.query(Task).filter(Task.co_depts.like(f"%{old}%")).all():
+            pieces = [p.strip() for p in (t.co_depts or "").split(",")]
+            if old not in pieces:
+                continue
+            merged: list[str] = []
+            for p in pieces:
+                if not p:
+                    continue
+                q = new if p == old else p
+                if q not in merged:  # 改名后若与原有科室撞名，去重
+                    merged.append(q)
+            t.co_depts = ",".join(merged)
+            synced += 1
     dept.name = new
     db.commit()
     return synced
 
 
 def toggle_dept(db: Session, dept: Department) -> None:
+    """启用/停用。停用一个还有在职人员的科室要拦 —— 科室撤并时人得先转走，
+    否则人员的科室指向一个"已停用"的名字，台账里看着就像数据坏了。"""
+    if dept.active:
+        people = (
+            db.query(Staff)
+            .filter(Staff.dept == dept.name, Staff.active.is_(True))
+            .order_by(Staff.name)
+            .all()
+        )
+        if people:
+            names = "、".join(s.name for s in people[:6])
+            more = f" 等 {len(people)} 人" if len(people) > 6 else ""
+            raise AdminError(
+                f"科室「{dept.name}」下还有 {len(people)} 位在职人员（{names}{more}），不能停用。"
+                f"请先把他们转到别的科室，或先停用这些人员。"
+            )
     dept.active = not dept.active
     db.commit()
 
@@ -714,6 +792,82 @@ def list_staffs(db: Session) -> list[dict]:
         refs = idx.get(s.name, {"tasks": 0, "phases": 0, "defs": 0, "logs": 0, "total": 0})
         rows.append({"staff": s, "refs": refs})
     return rows
+
+
+def staff_accounts(db: Session) -> dict[int, str]:
+    """staff_id → 关联的登录账号名。
+
+    一个人员理论上只绑一个账号（users.staff_id 有唯一索引），
+    这里仍按 id 顺序取第一个，防止历史上手工造出多条时页面炸掉。
+    """
+    out: dict[int, str] = {}
+    for u in db.query(User).filter(User.staff_id.isnot(None)).order_by(User.id).all():
+        out.setdefault(u.staff_id, u.username)
+    return out
+
+
+def staffs_tree(db: Session, kw: str = "", rows: list[dict] | None = None) -> list[dict]:
+    """人员页左侧科室树的数据（2026-10-26）。
+
+    分组顺序跟「科室」标签里维护的顺序一致（Department.sort），
+    科室表里没有、但人员身上写着的科室（历史遗留）排在后面，
+    「未指定科室」恒在最后。停用科室也显示——不然里面的人就找不到了。
+
+    返回 [{"name", "active", "count", "on_count", "staffs": [Staff, ...]}, ...]
+    """
+    kw = (kw or "").strip().lower()
+    rows = list(rows) if rows is not None else list_staffs(db)
+    if kw:
+        rows = [
+            r
+            for r in rows
+            if kw in (r["staff"].name or "").lower()
+            or kw in (r["staff"].phone or "").lower()
+        ]
+
+    groups: dict[str, dict] = {}
+    for r in rows:
+        s = r["staff"]
+        key = (s.dept or "").strip()
+        g = groups.setdefault(
+            key, {"name": key, "active": True, "count": 0, "on_count": 0, "staffs": []}
+        )
+        g["staffs"].append(s)
+        g["count"] += 1
+        if s.active:
+            g["on_count"] += 1
+
+    depts = db.query(Department).order_by(Department.sort, Department.id).all()
+    order = [d.name for d in depts]
+    actives = {d.name: d.active for d in depts}
+    for name, active in actives.items():
+        if name in groups:
+            groups[name]["active"] = active
+
+    # 没有人的科室也要出现在树里（点进去显示"还没有人员"，新增时科室下拉会带上它）。
+    # 搜索时不补：一排 0 人的科室只会把匹配结果冲淡。
+    if not kw:
+        for name, active in actives.items():
+            groups.setdefault(
+                name,
+                {"name": name, "active": active, "count": 0, "on_count": 0, "staffs": []},
+            )
+
+    ordered: list[dict] = []
+    for name in order:
+        if name in groups:
+            ordered.append(groups.pop(name))
+    # 科室表里没有的历史科室名（比如改名前留下的），按名字排，别丢
+    for name in sorted(groups):
+        if name:
+            ordered.append(groups[name])
+    if "" in groups:
+        ordered.append(groups[""])
+
+    # 组内：在职在前，同名再按 id，保证刷新后顺序稳定
+    for g in ordered:
+        g["staffs"].sort(key=lambda s: (not s.active, s.id))
+    return ordered
 
 
 def staff_names(db: Session, only_active: bool = True) -> list[str]:
@@ -791,6 +945,14 @@ def toggle_staff(db: Session, staff: Staff) -> None:
 
 
 def delete_staff(db: Session, staff: Staff) -> None:
+    # 已绑定登录账号的人员不许删：删了账号上的关联会指向不存在的行（SQLite 加不了外键，
+    # 这里就是最后一道闸）。要停就停用 —— 停用不影响已绑定的账号照常登录。
+    linked = db.query(User).filter(User.staff_id == staff.id).first()
+    if linked:
+        raise AdminError(
+            f"「{staff.name}」已关联登录账号「{linked.username}」，不能删除。"
+            f"请先在用户管理里解除关联，或改为「停用」。"
+        )
     idx = staff_index(db)
     refs = idx.get(staff.name, {"total": 0})
     if refs["total"]:
@@ -800,6 +962,79 @@ def delete_staff(db: Session, staff: Staff) -> None:
         )
     db.delete(staff)
     db.commit()
+
+
+# ---------------------------------------------------------------- 账号 ↔ 人员
+
+
+def staff_options(db: Session, include_inactive: bool = False) -> list[dict]:
+    """建号/改号用的「人员」下拉数据（按科室分组，停用的可标注后照样列出）。
+
+    返回 [{id, label, dept, active, user_id, username}]；`user_id` 非空表示已被
+    某个账号占用 —— 模板据此置灰/标注，避免管理员选到别人的绑定。
+    """
+    q = db.query(Staff)
+    if not include_inactive:
+        q = q.filter(Staff.active.is_(True))
+    taken = {
+        u.staff_id: u
+        for u in db.query(User).filter(User.staff_id.isnot(None)).all()
+    }
+    rows = []
+    for s in q.order_by(Staff.dept, Staff.id).all():
+        owner = taken.get(s.id)
+        rows.append(
+            {
+                "id": s.id,
+                "name": s.name,
+                "dept": s.dept or "",
+                "role": ROLE_LABELS.get(s.role, s.role or ""),
+                "active": bool(s.active),
+                "user_id": owner.id if owner else None,
+                "username": owner.username if owner else "",
+                "label": (f"{s.name}（{s.dept}）" if s.dept else s.name),
+            }
+        )
+    return rows
+
+
+def set_user_staff(db: Session, user: User, staff_id_raw: str) -> str:
+    """把账号关联到某位人员；返回给管理员看的提示文案。
+
+    - 空值 = 解除关联（纯管理账号不需要对应人员）
+    - 人员必须存在；同一人员不能绑两个账号（一人一号，审核时才能唯一定位到人）
+    - 允许绑定已停用的人员（调离的人账号可能还在用，历史审批记录要能对上）
+    """
+    text = (staff_id_raw or "").strip()
+    if not text:
+        user.staff_id = None
+        return "已解除人员关联。"
+
+    try:
+        staff_id = int(text)
+    except (TypeError, ValueError):
+        raise AdminError("人员选择无效，请重新选择。")
+
+    staff = db.get(Staff, staff_id)
+    if not staff:
+        raise AdminError("选择的人员不存在（可能已被删除），请刷新后重选。")
+
+    other = (
+        db.query(User)
+        .filter(User.staff_id == staff_id, User.id != user.id)
+        .first()
+    )
+    if other:
+        raise AdminError(
+            f"「{staff.name}」已关联账号「{other.username}」，一个人只能绑一个账号。"
+            f"如确需换绑，请先在那边解除关联。"
+        )
+
+    user.staff_id = staff_id
+    tip = f"已关联人员「{staff.name}」" + (f"（{staff.dept}）" if staff.dept else "")
+    if not staff.active:
+        tip += " —— 注意该人员已停用"
+    return tip + "。"
 
 
 # ================================================================ 排序小工具

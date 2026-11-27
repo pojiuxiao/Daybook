@@ -24,6 +24,197 @@ from app.models import (
 OPEN_STATUS = ("not_started", "doing", "reviewing", "rectifying")
 
 
+def viewer_dept_for(user: Optional[dict]) -> str:
+    """按角色决定「可见性科室过滤」。
+
+    - 普通用户(role=="user")：只能看责任科室(dept)或办理科室(handle_dept)是自己的任务，
+      返回其科室名作为过滤值。
+    - 管理员(admin) / 权限用户(privileged)：管理/督办方需跨科室审核，看全部，返回空串。
+    - 未登录或角色缺失：返回空串（实际不会到这里，中间件已拦截）。
+
+    配合科室(co_depts)不纳入可见性过滤——审核会签权本就只给责任/办理科室的督办人。
+    """
+
+    if not user:
+        return ""
+    return user.get("dept", "") if user.get("role") == "user" else ""
+
+
+# ---------------------------------------------------------------- 私密可见性
+
+
+def allowed_viewer_set(raw: str, creator: str = "") -> set[str]:
+    """私密事件/任务的可查看用户名集合：登记人(创建人)本人 + 指定的少量用户。
+
+    返回集合，便于 O(1) 判定。raw 是逗号分隔的用户名（通常不含创建人），
+    creator 单独传入，避免重复存储。空串返回空集。
+    """
+    s: set[str] = set()
+    if creator:
+        s.add(creator)
+    for u in (raw or "").split(","):
+        u = u.strip()
+        if u:
+            s.add(u)
+    return s
+
+
+def _is_admin(user: Optional[dict]) -> bool:
+    return bool(user) and user.get("role") == "admin"
+
+
+def can_view_doc(user: Optional[dict], doc) -> bool:
+    """当前用户能否查看某个事件（含私密判定）。
+
+    - 管理员全局可见；
+    - 非私密事件所有人可见；
+    - 私密事件：仅登记人本人 + 指定用户可见。
+    user 为 None（未登录）视为不可见，由中间件兜底拦截。
+    """
+    if not user:
+        return False
+    if _is_admin(user):
+        return True
+    if not getattr(doc, "is_private", False):
+        return True
+    return user.get("username") in allowed_viewer_set(doc.allowed_viewers, doc.created_by)
+
+
+def can_view_task(user: Optional[dict], task, vdept: str = "") -> bool:
+    """当前用户能否查看某条任务（含私密判定 + 科室可见性兜底）。
+
+    - 管理员全局可见；
+    - 私密任务：仅创建人 + 指定用户可见（覆盖科室可见性，私密就是要锁到人）；
+    - 普通任务：沿用科室可见性（责任科室或办理科室是自己的）。
+    user 为 None 视为不可见。
+    """
+    if not user:
+        return False
+    if _is_admin(user):
+        return True
+    if getattr(task, "is_private", False):
+        return user.get("username") in allowed_viewer_set(task.allowed_viewers, getattr(task, "created_by", ""))
+    if vdept:
+        return task.dept == vdept or task.handle_dept == vdept
+    return True
+
+
+def _task_visible(t, user: Optional[dict], vdept: str, explicit_dept: str) -> bool:
+    """单条任务对受限用户是否可见（供 query_tasks 的 Python 层过滤复用）。"""
+    if getattr(t, "is_private", False):
+        # 私密任务按人授权，与科室无关：仅创建人 + 指定用户
+        return user.get("username") in allowed_viewer_set(
+            t.allowed_viewers, getattr(t, "created_by", "")
+        )
+    if explicit_dept and t.dept != explicit_dept:
+        return False
+    if vdept and t.dept != vdept and t.handle_dept != vdept:
+        return False
+    return True
+
+
+def can_urge_task(user: Optional[dict], task) -> bool:
+    """判断当前用户能否对该任务发起催办。
+
+    规则（2026-11-02 大杨定）：由**责任科室的人员**发起。
+    - 普通用户：其人员所属科室（user['dept']）须等于任务的责任科室（task.dept）。
+    - 管理员 / 特权用户：作为督办管理方，放行（与科室可见性放开口径一致）。
+    - 未登录 / 角色缺失：不可。
+    """
+    if not user:
+        return False
+    role = user.get("role")
+    if role in ("admin", "privileged"):
+        return True
+    return user.get("dept", "") == (task.dept or "")
+
+
+def can_start_task(user: Optional[dict], task) -> bool:
+    """判断当前用户能否「开始办理」该任务（not_started → doing）。
+
+    规则（2026-11-02 大杨定）：
+    - 仅**办理科室(handle_dept)**的人员可以点「开始办理」；
+    - **责任科室(dept)**没有「开始办理」按钮，只能看状态；
+    - 若用户同时是办理科室又是责任科室（即 user.dept == handle_dept），
+      自然满足上面第一条，按钮照常显示；
+    - 管理员 / 权限用户作为督办管理方，放行（与科室可见性、审核、催办的放开口径一致）。
+    """
+    if not user:
+        return False
+    role = user.get("role")
+    if role in ("admin", "privileged"):
+        return True
+    return user.get("dept", "") == (task.handle_dept or "")
+
+
+def can_resubmit_task(user: Optional[dict], task) -> bool:
+    """判断当前用户能否「重新提交」被办理科室退回(rejected)的任务。
+
+    规则（2026-11-09 大杨定）：被办理科室退回后，不再允许办理科室直接「开始办理」，
+    须由**责任科室(dept)**重新发起；重新提交后任务回到「未开始」，办理科室即可再次
+    「开始办理」或「拒收」。管理员/权限用户作为督办管理方放行（与科室可见性、审核、
+    催办、开始办理放开口径一致）。
+    """
+    if not user:
+        return False
+    role = user.get("role")
+    if role in ("admin", "privileged"):
+        return True
+    return user.get("dept", "") == (task.dept or "")
+
+
+def can_submit_review(user: Optional[dict], task) -> bool:
+    """判断当前用户能否「提交审核」（doing → reviewing）。
+
+    规则（2026-11-03 大杨定，修 RW-2026-0003 卡死 bug）：
+    - 「提交审核」是**办理科室(handle_dept)**把办完的活交去责任科室审的动作，**只能由办理科室发起**；
+    - **责任科室(dept)/配合科室(co_depts)是审核方，绝不该出现「提交审核」按钮**，否则会变成
+      "责任科室自己提交、自己又不能审自己"的死锁（见 RW-2026-0003）。
+    - 管理员 / 权限用户作为督办管理方放行（与开始办理、审核、催办放开口径一致）。
+    - 兜底：未设办理科室(handle_dept 为空)时，责任科室(dept)可代提交，避免无人可提交。
+    """
+    if not user:
+        return False
+    role = user.get("role")
+    if role in ("admin", "privileged"):
+        return True
+    hd = task.handle_dept or ""
+    if hd:
+        return user.get("dept", "") == hd
+    # 未设办理科室：责任科室兜底可提交
+    return user.get("dept", "") == (task.dept or "")
+
+
+def urge_task(db: Session, task, operator: str = "", note: str = "") -> dict:
+    """对任务发起一次催办。
+
+    仅允许对未办结任务催办（done / archived 不再催）。每次催办：
+    - 催办次数 +1、记录最近催办时间与催办人；
+    - 写一条 action='urge' 的办理记录（进打印稿的办理痕迹）。
+    返回是否成功及原因。
+    """
+    if task.status in ("done", "archived"):
+        return {"ok": False, "reason": "任务已办结或已归档，无需催办"}
+    task.urge_count = (task.urge_count or 0) + 1
+    task.last_urge_at = datetime.now()
+    task.urged_by = operator or task.urged_by or ""
+    content = f"第 {task.urge_count} 次催办"
+    if note and note.strip():
+        content += f"：{note.strip()}"
+    db.add(
+        TaskLog(
+            task_id=task.id,
+            action="urge",
+            content=content,
+            operator=operator or "系统",
+        )
+    )
+    db.commit()
+    db.refresh(task)
+    return {"ok": True, "count": task.urge_count}
+
+
+
 # ---------------------------------------------------------------- 编号
 
 
@@ -209,6 +400,60 @@ def materialize_due_tasks(db: Session, today: Optional[date] = None) -> list[Tas
 
 # ---------------------------------------------------------------- 状态流转
 
+# 办结后必须冷却满这么多天才能归档（防随手办结随手归档，归档后进历史库就少人翻）
+ARCHIVE_COOLDOWN_DAYS = 30
+
+
+def archive_cooldown_days_left(task: Task) -> Optional[int]:
+    """距可归档还需多少天。
+
+    返回 None = 无需冷却（未记录办结日期，多为历史/直建数据，放行以免卡死）；
+    返回 0 = 现在就能归档；返回正数 = 还得等这么些天。
+    """
+    if not task.finish_date:
+        return None
+    waited = (date.today() - task.finish_date).days
+    left = ARCHIVE_COOLDOWN_DAYS - waited
+    return max(left, 0)
+
+
+def archive_blockers(db: Session, task: Task) -> list[str]:
+    """归档前完整性检查：返回未通过项，空列表表示可以归档。
+
+    为什么卡在**归档**这一道而不是录入时：件只要还在办，缺什么都能补；
+    一旦归档就进了历史库，再没人回头翻。所以"没人管、没凭证、阶段没收尾"
+    的件宁可当场退回补，也别扫进归档堆里。确需归档时调用方可传 force=True
+    跳过检查，但会写一条办理记录说明是强行归档的。
+    """
+    out: list[str] = []
+    if not (task.owner or "").strip():
+        out.append("未指定责任人")
+    if not (task.dept or "").strip():
+        out.append("未指定责任科室")
+
+    todo = [p for p in (task.phases or []) if p.status != "done"]
+    if todo:
+        names = "、".join(p.name for p in todo[:3]) + ("……" if len(todo) > 3 else "")
+        out.append(f"还有 {len(todo)} 个阶段未办结（{names}）")
+
+    files = task.files or []
+    if not files and not task.attachments:
+        out.append("未上传任何佐证材料")
+    else:
+        empty = [a for a in (task.attachments or []) if not a.files]
+        if empty:
+            names = "、".join(a.name for a in empty[:3]) + ("……" if len(empty) > 3 else "")
+            out.append(f"{len(empty)} 个材料项还没上传文件（{names}）")
+
+    # 办结后冷却：不满 30 天不让归档（归档就进了历史库，少人回头复核）
+    cd = archive_cooldown_days_left(task)
+    if cd:
+        out.append(
+            f"办结未满 {ARCHIVE_COOLDOWN_DAYS} 天，暂不能归档（还需 {cd} 天）"
+        )
+
+    return out
+
 
 def change_status(
     db: Session,
@@ -217,17 +462,36 @@ def change_status(
     operator: str = "",
     note: str = "",
     action: Optional[str] = None,
+    force: bool = False,
+    bypass_flow: bool = False,
 ) -> Task:
-    """按封闭状态机流转，并写办理记录。"""
+    """按封闭状态机流转，并写办理记录。
+
+    bypass_flow=True 时跳过状态机校验（仅审核流程的「自审模式直接办结」这种
+    受策略网关已放行、但仍要跨过 doing→done 的封闭边时使用）。
+    """
     if new_status == task.status:
         return task
 
     allowed = STATUS_FLOW.get(task.status, [])
-    if new_status not in allowed:
+    if new_status not in allowed and not bypass_flow:
         raise ValueError(
             f"状态不允许从「{STATUS_LABELS.get(task.status, task.status)}」"
             f"直接变更为「{STATUS_LABELS.get(new_status, new_status)}」"
         )
+
+    if new_status == "archived" and not force:
+        blockers = archive_blockers(db, task)
+        if blockers:
+            raise ValueError(
+                "归档前还有未完成项："
+                + "；".join(blockers)
+                + "。补齐后再归档；确需先归档，请勾选「强制」后重试。"
+            )
+
+    if new_status == "archived" and force:
+        # 强行归档是本轮唯一能绕过检查的动作，必须留下"是强行的"这条痕迹
+        note = note or "强制归档（跳过完整性检查）"
 
     old = task.status
     task.status = new_status
@@ -356,6 +620,23 @@ def archive_chain_if_closed(db: Session, task: Task, operator: str = "") -> None
 
     siblings = _collect_chain(db, root)
     if all(t.status in ("done", "archived") for t in siblings):
+        # 自动归档走同一道闸：整链办完但材料没交，就停在「已办结」等人补
+        blocked: list[str] = []
+        for t in siblings:
+            if t.status == "done":
+                blocked += [f"{t.code} {b}" for b in archive_blockers(db, t)]
+        if blocked:
+            db.add(
+                TaskLog(
+                    task_id=root.id,
+                    action="archive",
+                    content="整链已办结，但归档检查未通过，暂不自动归档：" + "；".join(blocked[:4]),
+                    operator=operator or "系统",
+                )
+            )
+            db.commit()
+            return
+
         for t in siblings:
             if t.status == "done":
                 t.status = "archived"
@@ -632,10 +913,17 @@ def query_tasks(
     doc_id: Optional[int] = None,
     def_id: Optional[int] = None,
     include_archived: bool = False,
+    viewer_dept: str = "",
+    viewer_user: Optional[dict] = None,
 ) -> list[Task]:
     """台账查询。view=main 主线视图（周期任务只留最新一期，整改任务折进链里）。
 
     doc_id：只看某个事件拆出的任务（事件详情「打印相关清单」用，精确匹配而非文号模糊搜）。
+
+    viewer_user：传入当前登录用户时，对**受限用户**(非管理员)在 Python 层统一做可见性过滤——
+    普通任务按科室（责任科室或办理科室是自己的），私密任务按「创建人+指定用户」授权。
+    这样私密任务不会被 SQL 的科室过滤误杀（私密是按人授权，与科室无关）。
+    不传（如导出、后台统计）则沿用原有 SQL 过滤，行为不变。
     """
     q = db.query(Task)
 
@@ -656,8 +944,16 @@ def query_tasks(
                 Task.issue_date.is_(None),
             ),
         )
-    if dept:
-        q = q.filter(Task.dept == dept)
+
+    # 受限用户（非管理员）：科室 + 私密可见性放在 Python 层统一判定，
+    # 避免 SQL 的 viewer_dept 过滤把「指定可见的私密任务」误杀。
+    restricted = bool(viewer_user) and not _is_admin(viewer_user)
+    if not restricted:
+        if dept:
+            q = q.filter(Task.dept == dept)
+        if viewer_dept:
+            # 普通用户科室可见性：责任科室或办理科室是自己的才看得到
+            q = q.filter(or_(Task.dept == viewer_dept, Task.handle_dept == viewer_dept))
     if type_id:
         q = q.filter(Task.type_id == type_id)
     if status == "open":
@@ -691,6 +987,10 @@ def query_tasks(
         )
 
     tasks = q.order_by(Task.issue_date.desc().nullslast(), Task.id.desc()).all()
+
+    # 受限用户：在 Python 层统一做可见性过滤（私密任务按人授权、普通任务按科室）
+    if restricted:
+        tasks = [t for t in tasks if _task_visible(t, viewer_user, viewer_dept, dept)]
 
     # 紧急程度色标：事件登记时填的 urgency，挂在关联 doc 上；这里顺手附到任务上
     # （纯展示属性，非数据库字段，不入库）。没挂事件的默认「普通」。
@@ -726,18 +1026,23 @@ def _main_view(tasks: Iterable[Task]) -> list[Task]:
 # ---------------------------------------------------------------- 统计
 
 
-def stats(db: Session, year: Optional[int] = None) -> dict:
+def stats(db: Session, year: Optional[int] = None, viewer_dept: str = "") -> dict:
     """台账首页指标卡。
 
     口径（2026-10-15 大杨定）：六张卡自洽 ——
         总任务 = 在办 + 已完成未归档 + 已归档
     - 在办：状态属于 OPEN_STATUS（未开始/进行中/待审核/整改中），**归档、已办结都不算在办**
     - 三日内到期 / 已逾期：都只在**在办件**里数（办结、归档的不再谈到期逾期）
+    - viewer_dept：普通用户按科室过滤时，统计卡同步只数本科室相关任务，与列表一致。
     """
     year = year or date.today().year
     all_tasks = db.query(Task).all()
     # 与 query_tasks 的年份过滤完全同口径：没填下达日期的任务列表里显示，统计里也要数
     in_year = [t for t in all_tasks if t.issue_date is None or t.issue_date.year == year]
+    if viewer_dept:
+        in_year = [
+            t for t in in_year if t.dept == viewer_dept or t.handle_dept == viewer_dept
+        ]
 
     today = date.today()
     open_n = sum(1 for t in in_year if t.status in OPEN_STATUS)

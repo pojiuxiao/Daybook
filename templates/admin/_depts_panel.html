@@ -1,0 +1,120 @@
+{#
+  科室标签面板（2026-10-26 由 templates/admin/depts.html 抽出来）。
+  被 templates/admin/staffs.html 以「科室」标签页 include，所以这里只有内容，
+  没有 extends / page-head / 导航 / flash —— 那些由外层页面统一给。
+
+  变量：dept_rows —— 每项 {"dept": Department, "refs": {...}}
+#}
+<div class="two-col">
+  <!-- 左：科室列表（主区） -->
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>科室列表</h2>
+        <span class="hint">共 {{ dept_rows | length }} 个，按显示顺序排列</span>
+      </div>
+
+      {# 每行的编辑表单放在表格外，单元格里的控件用 form="id" 关联（HTML 不允许 form 跨单元格） #}
+      {% for r in dept_rows %}
+      <form id="dept-{{ r.dept.id }}" method="post" action="/admin/depts/{{ r.dept.id }}/update"></form>
+      {% endfor %}
+
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th style="width:62px;">顺序</th>
+              <th style="min-width:150px;">科室名称</th>
+              <th style="width:170px;">被引用情况</th>
+              <th style="width:56px;">状态</th>
+              <th style="width:186px;">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in dept_rows %}
+            <tr {% if not r.dept.active %}style="background:var(--surface-2);"{% endif %}>
+              <td class="nowrap">
+                <form method="post" action="/admin/depts/{{ r.dept.id }}/move" style="display:inline;">
+                  <input type="hidden" name="delta" value="-1">
+                  <button class="btn small" type="submit" {{ 'disabled' if loop.first else '' }} title="上移">↑</button>
+                </form>
+                <form method="post" action="/admin/depts/{{ r.dept.id }}/move" style="display:inline;">
+                  <input type="hidden" name="delta" value="1">
+                  <button class="btn small" type="submit" {{ 'disabled' if loop.last else '' }} title="下移">↓</button>
+                </form>
+              </td>
+              <td>
+                <div class="name-cell">
+                  <input type="text" name="name" form="dept-{{ r.dept.id }}" value="{{ r.dept.name }}" required>
+                  <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;"
+                         title="科室改名后，历史任务/阶段/周期定义/人员里还是旧名字，勾上就一起改掉，台账不会出现两个科室">
+                    <input type="checkbox" name="sync_history" value="1" form="dept-{{ r.dept.id }}" style="width:auto;">
+                    同步历史
+                  </label>
+                </div>
+              </td>
+              <td class="tag-line" style="font-size:11.5px;line-height:1.7;">
+                {% if r.refs.total %}
+                  任务 {{ r.refs.tasks }} · 阶段 {{ r.refs.phases }} · 配合 {{ r.refs.co_depts }}<br>
+                  周期 {{ r.refs.defs }} · 人员 {{ r.refs.staffs }}
+                {% else %}
+                  <span style="color:var(--text-3);">无引用</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if r.dept.active %}
+                  <span class="tag success" style="font-size:11px;">启用</span>
+                {% else %}
+                  <span class="tag muted" style="font-size:11px;">已停用</span>
+                {% endif %}
+              </td>
+              <td class="actions nowrap">
+                <button class="btn small" type="submit" form="dept-{{ r.dept.id }}">保存</button>
+                <form method="post" action="/admin/depts/{{ r.dept.id }}/toggle" style="display:inline;"
+                      {%- if r.dept.active and r.refs.staffs %} onsubmit="return confirm('科室「{{ r.dept.name }}」下还有 {{ r.refs.staffs }} 人，停用前请先把人员转走。仍要尝试停用？');"{% endif %}>
+                  <button class="btn small" type="submit">{{ '停用' if r.dept.active else '启用' }}</button>
+                </form>
+                {% if r.refs.total %}
+                <button class="btn small" type="button" disabled
+                        title="已被 {{ r.refs.total }} 处引用，不能删除。请改用「停用」。">删除</button>
+                {% else %}
+                <form method="post" action="/admin/depts/{{ r.dept.id }}/delete" style="display:inline;"
+                      onsubmit="return confirm('确认删除科室「{{ r.dept.name }}」？该科室没有任何引用，删除后不可恢复。');">
+                  <button class="btn small danger" type="submit">删除</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5"><div class="hint" style="color:var(--text-3);font-size:12px;">还没有科室，先在右侧新增一个。</div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右：新增科室（副栏） -->
+  <div class="col-side">
+    <div class="card">
+      <div class="card-head"><h2>新增科室</h2></div>
+      <form method="post" action="/admin/depts/create" class="inline-add">
+        <input type="text" name="name" placeholder="科室名称，如：审计科" required>
+        <button class="btn primary small" type="submit">新增</button>
+      </form>
+      <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.7;">
+        加到列表末尾，之后可用 ↑↓ 调顺序。
+      </div>
+    </div>
+
+    <div class="card" style="background:var(--surface-2);">
+      <div style="font-size:11.5px;color:var(--text-2);line-height:1.85;">
+        <b>停用 vs 删除</b><br>
+        台账里的科室存的是<b>名字文本</b>。真删掉一条科室，老的事件和任务里还是那个名字，下拉框却没了 ——
+        台账和下拉框就对不上，检查时解释不清。所以有引用的一律引导「停用」；<br>
+        <b>还有人不能停用</b>：科室撤并时先把人员转到新科室（或先停用人员），再停用科室；<br>
+        科室真撤并、名字要改时，勾选行内<b>「同步历史」</b>再保存，任务/阶段/配合科室/周期定义/人员里的旧名字一起改掉。
+      </div>
+    </div>
+  </div>
+</div>

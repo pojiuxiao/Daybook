@@ -82,6 +82,36 @@
     <input type="text" name="remark" placeholder="选填">
   </div>
 
+  <div class="card-head" style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;justify-content:flex-start;gap:10px;flex-wrap:wrap;">
+    <input type="checkbox" name="is_private" value="1" id="isPrivate" style="width:auto;margin:0;flex:none;">
+    <h2 style="white-space:nowrap;">私密设置</h2>
+    <label for="isPrivate" style="display:inline;margin:0;font-size:12px;color:var(--text-2);white-space:nowrap;">设为私密事件（仅指定用户可见）</label>
+    <span class="hint" style="margin-left:auto;">私密事件仅您本人和指定的用户能查看（管理员全局可见），拆解出的任务也继承此限制</span>
+  </div>
+
+  <div class="field" id="privateUsersField" style="display:none;">
+    <label>指定可见用户 <span class="hint">（登记人本人自动包含，无需选自己）</span></label>
+    <div class="shuttle">
+      <div class="shuttle-col">
+        <div class="shuttle-cap">待选</div>
+        <input type="text" id="shuttleFilter" class="shuttle-filter" placeholder="搜索用户名或姓名…">
+        <select id="availUsers" multiple class="shuttle-list">
+          {% for u in users %}
+          <option value="{{ u.username }}">{{ u.username }}{% if u.name %}　{{ u.name }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="shuttle-btns">
+        <button type="button" class="btn shuttle-mv" data-from="availUsers" data-to="selUsers" title="加入已选">→</button>
+        <button type="button" class="btn shuttle-mv" data-from="selUsers" data-to="availUsers" title="移回待选">←</button>
+      </div>
+      <div class="shuttle-col">
+        <div class="shuttle-cap">已选（<span id="selCount">0</span>）</div>
+        <select name="allowed_viewers" id="selUsers" multiple class="shuttle-list"></select>
+      </div>
+    </div>
+  </div>
+
   <div class="card-head" style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;">
     <h2>事件原件 / 附件存档</h2>
     <span class="hint">可以现在就存，也可以先登记、以后在事件详情页补传</span>
@@ -100,5 +130,18 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ asset_url('js/shuttle.js') }}"></script>
+<script>
+/* 私密设置：勾选「设为私密事件」才展开指定用户穿梭栏，节省版面。
+ * 编辑已存在的私密事件时后端会把 isPrivate 勾上，初始即展开，不受影响。 */
+(function () {
+  var chk = document.getElementById('isPrivate');
+  var box = document.getElementById('privateUsersField');
+  if (!chk || !box) return;
+  function sync() { box.style.display = chk.checked ? '' : 'none'; }
+  chk.addEventListener('change', sync);
+  sync();
+})();
+</script>
 <script src="{{ asset_url('js/upload.js') }}"></script>
 {% endblock %}

@@ -2,63 +2,120 @@
 {% block title %}用户与权限 · {{ APP_NAME }}{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>用户与权限</h1>
-    <div class="sub">三类账号：管理员（全权限）/ 特权用户（按模块授权）/ 普通用户（仅前台）。新建后请把初始密码告诉对方并提醒其修改。</div>
+{% include "admin/_compact.html" %}
+
+<div class="adm-page">
+  <div class="page-head">
+    <div>
+      <h1>用户与权限</h1>
+      <div class="sub">三类账号：管理员（全权限）/ 特权用户（按模块授权）/ 普通用户（仅前台）。新建后请把初始密码告诉对方并提醒其修改。
+        <br>建号请选「关联人员」把账号绑到实际在编人员上——一个人员只能绑一个账号；后续审核流程按人员与科室判定，没关联的账号无法参与审核。</div>
+    </div>
+    <a class="btn" href="/admin">返回后台</a>
   </div>
-</div>
 
-{% include "admin/_nav.html" %}
+  {% include "admin/_nav.html" %}
 
-{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
-{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+  {% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+  {% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
 
-<div class="card">
-  <div class="card-head"><h2>新增用户</h2></div>
-  <form method="post" action="/admin/users/create" class="form-inline">
-    <input type="text" name="username" placeholder="登录用户名" required style="min-width:150px;">
-    <input type="text" name="display_name" placeholder="显示名（可选）" style="min-width:140px;">
-    <input type="password" name="password" placeholder="初始密码" required style="min-width:140px;">
-    <select name="role" style="min-width:130px;">
-      {% for code, label in roles %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
-    </select>
-    <button class="btn primary" type="submit">创建</button>
-    <span class="hint">特权用户建好后，到「编辑/授权」里勾选可访问的后台模块</span>
-  </form>
-</div>
+  <div class="two-col">
+    <!-- 左：已有用户（主区） -->
+    <div class="col-main">
+      <div class="card">
+        <div class="card-head">
+          <h2>已有用户</h2>
+          <span class="hint">{{ rows | length }} 个账号</span>
+        </div>
+        <div class="table-wrap" style="border:none;border-radius:0;">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th style="min-width:96px;">用户名</th>
+                <th style="min-width:88px;">显示名</th>
+                <th style="min-width:130px;">关联人员</th>
+                <th style="width:82px;">角色</th>
+                <th style="width:56px;">状态</th>
+                <th style="width:196px;">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for u in rows %}
+              <tr>
+                <td class="title-cell">{{ u.username }}</td>
+                <td>{{ u.display_name or '—' }}</td>
+                <td style="font-size:12px;">
+                  {% if u.staff %}
+                    {{ u.staff.name }}{% if u.staff.dept %}<span class="muted">（{{ u.staff.dept }}）</span>{% endif %}
+                    {% if not u.staff.active %}<span class="tag muted" style="font-size:11px;">人员已停用</span>{% endif %}
+                  {% else %}
+                    <span class="muted">未关联</span>
+                  {% endif %}
+                </td>
+                <td style="font-size:12px;">{{ USER_ROLE_LABELS[u.role] }}</td>
+                <td>{% if u.active %}<span class="ok" style="font-size:12px;">启用</span>{% else %}<span class="muted" style="font-size:12px;">停用</span>{% endif %}</td>
+                <td class="actions nowrap">
+                  <a href="/admin/users/{{ u.id }}">编辑 / 授权</a>
+                  <form method="post" action="/admin/users/{{ u.id }}/toggle" style="display:inline;">
+                    <button class="link-btn" type="submit">{% if u.active %}停用{% else %}启用{% endif %}</button>
+                  </form>
+                  <form method="post" action="/admin/users/{{ u.id }}/delete" style="display:inline;"
+                        onsubmit="return confirm('确定删除用户「{{ u.username }}」？');">
+                    <button class="link-btn danger" type="submit">删除</button>
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6"><div class="hint" style="color:var(--text-3);font-size:12px;">还没有账号，在右侧新建一个。</div></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
-<div class="card">
-  <div class="card-head"><h2>已有用户</h2></div>
-  <div class="table-wrap" style="border:none;border-radius:0;">
-    <table class="grid">
-      <thead>
-        <tr>
-          <th>用户名</th><th>显示名</th><th style="width:100px;">角色</th>
-          <th style="width:80px;">状态</th><th style="width:220px;">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for u in rows %}
-        <tr>
-          <td class="title-cell">{{ u.username }}</td>
-          <td>{{ u.display_name or '—' }}</td>
-          <td>{{ USER_ROLE_LABELS[u.role] }}</td>
-          <td>{% if u.active %}<span class="ok">启用</span>{% else %}<span class="muted">停用</span>{% endif %}</td>
-          <td class="actions">
-            <a href="/admin/users/{{ u.id }}">编辑 / 授权</a>
-            <form method="post" action="/admin/users/{{ u.id }}/toggle" style="display:inline;">
-              <button class="link-btn" type="submit">{% if u.active %}停用{% else %}启用{% endif %}</button>
-            </form>
-            <form method="post" action="/admin/users/{{ u.id }}/delete" style="display:inline;"
-                  onsubmit="return confirm('确定删除用户「{{ u.username }}」？');">
-              <button class="link-btn danger" type="submit">删除</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <!-- 右：新增用户（副栏，字段竖排） -->
+    <div class="col-side">
+      <div class="card">
+        <div class="card-head">
+          <h2>新增用户</h2>
+          {% if unlinked %}<span class="hint">{{ unlinked }} 个未关联</span>{% endif %}
+        </div>
+        <form method="post" action="/admin/users/create">
+          <div class="form-grid">
+            <div class="field">
+              <label>登录用户名</label>
+              <input type="text" name="username" placeholder="英文/数字" required>
+            </div>
+            <div class="field">
+              <label>显示名</label>
+              <input type="text" name="display_name" placeholder="留空则用人员姓名">
+            </div>
+            <div class="field">
+              <label>初始密码</label>
+              <input type="password" name="password" required>
+            </div>
+            <div class="field">
+              <label>关联人员</label>
+              {% set cur_uid = 0 %}{% set selected = 0 %}
+              {% include "admin/_staff_select.html" %}
+            </div>
+            <div class="field">
+              <label>角色</label>
+              <select name="role">
+                {% for code, label in roles %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:10px;">
+            <button class="btn primary small" type="submit">创建</button>
+          </div>
+        </form>
+        <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:8px;line-height:1.7;">
+          特权用户建好后，到「编辑 / 授权」里勾选可访问的后台模块。
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

@@ -23,6 +23,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -41,13 +42,16 @@ STATUS_LABELS = {
     "reviewing": "待审核",
     "done": "已办结",
     "rectifying": "整改中",
+    "rejected": "已退回",
+    "resubmit": "重新提交",
     "archived": "已归档",
 }
 
 STATUS_FLOW = {
-    "not_started": ["doing"],
-    "doing": ["reviewing"],
+    "not_started": ["doing", "rejected"],  # 未开始：办理科室可「开始办理」或「拒收退回」——两步并列，办理前先决定接不接
+    "doing": ["reviewing"],  # 进行中只可提交审核；拒收已前置到「未开始」步骤，开始后不再允许拒收
     "reviewing": ["done", "doing"],  # 通过 → 已办结；不通过 → 退回办理中
+    "rejected": ["resubmit"],  # 被办理科室退回后，不再允许直接「开始办理」；须由责任科室重新提交，回到「未开始」后办理科室方可再次办理/拒收
     "done": ["rectifying", "archived"],  # 发现问题派生整改；无问题直接归档
     "rectifying": ["archived"],  # 整改复查通过 → 归档闭环
     "archived": [],
@@ -59,6 +63,8 @@ STATUS_TONE = {
     "reviewing": "warning",
     "done": "success",
     "rectifying": "warning",
+    "rejected": "danger",
+    "resubmit": "warning",
     "archived": "muted",
 }
 
@@ -124,7 +130,28 @@ LOG_ACTION_LABELS = {
     "derive": "派生整改",
     "archive": "归档闭环",
     "phase": "阶段更新",
+    "urge": "催办",
     "remark": "备注",
+}
+
+# 操作日志（审计）用：对象类型与动作。与 LOG_ACTION_LABELS 分开，因为
+# 办理记录是"跟着任务走"的，审计日志要覆盖人员 / 账号 / 事件这些非任务对象。
+OP_ENTITY_LABELS = {
+    "doc": "事件",
+    "task": "任务",
+    "user": "账号",
+    "staff": "人员",
+    "dept": "科室",
+    "dict": "字典",
+    "def": "周期定义",
+}
+OP_ACTION_LABELS = {
+    "create": "新增",
+    "update": "修改",
+    "delete": "删除",
+    "toggle": "启停",
+    "perms": "授权",
+    "reset": "重置密码",
 }
 
 
@@ -306,6 +333,10 @@ class IncomingDoc(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
+    # 私密事件：仅登记人本人 + 指定的少数用户可见（管理员全局可见）；拆解出的任务继承此限制
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False)
+    allowed_viewers: Mapped[str] = mapped_column(String(400), default="")  # 可查看用户名（逗号分隔，不含登记人本人）
+
     tasks: Mapped[list["Task"]] = relationship(back_populates="doc")
     files: Mapped[list["DocFile"]] = relationship(
         back_populates="doc", cascade="all, delete-orphan", order_by="DocFile.id"
@@ -468,7 +499,25 @@ class Task(Base):
     dept: Mapped[str] = mapped_column(String(60), default="")  # 责任科室
     owner: Mapped[str] = mapped_column(String(40), default="")  # 责任人
     co_depts: Mapped[str] = mapped_column(String(200), default="")  # 配合科室
+    handle_dept: Mapped[str] = mapped_column(String(60), default="")  # 办理科室（实际承办该任务的科室）
+    # 提交审核的人（严审模式下用于排除"提交人自己审自己"）
+    submitted_by: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    # 催办：由责任科室人员发起；记录催办次数与最近一次（最近催办人）
+    urge_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_urge_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    urged_by: Mapped[str] = mapped_column(String(40), default="")
     priority: Mapped[str] = mapped_column(String(10), default="mid")  # high/mid/low
+
+    # 私密：继承自私密事件；仅创建人 + 指定用户可见（管理员全局可见）
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False)
+    allowed_viewers: Mapped[str] = mapped_column(String(400), default="")  # 可查看用户名（逗号分隔，不含创建人）
+    created_by: Mapped[str] = mapped_column(String(40), default="")  # 任务创建人（事件登记人），私密可见性判定用
+    # 实际拆解（录入）人：事件详情页「继续拆解」提交时记录当前登录用户，支撑「我的拆解」视图
+    dissected_by: Mapped[str] = mapped_column(String(40), default="")
+    # 办理科室拒收：rejected 状态下记录拒收理由与拒收人（理由必填）
+    reject_reason: Mapped[str] = mapped_column(String(400), default="")
+    rejected_by: Mapped[str] = mapped_column(String(40), default="")
+    rejected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, default=None)
 
     issue_date: Mapped[Optional[date]] = mapped_column(Date)  # 下达日期
     due_date: Mapped[Optional[date]] = mapped_column(Date)  # 完成时限（空=常态化）
@@ -544,6 +593,17 @@ class Task(Base):
         return bool(self.due_date and self.due_date < date.today())
 
     @property
+    def is_backfill(self) -> bool:
+        """补录：已办结，但办结日期早于今天（事后补登的历史任务）。
+
+        正常办结的任务 finish_date 就是操作当天，不会命中；
+        只有把过去办结的事今天补登进系统时，完成日期才会落在今天之前。
+        """
+        if self.status not in ("done", "archived"):
+            return False
+        return bool(self.finish_date and self.finish_date < date.today())
+
+    @property
     def days_left(self) -> Optional[int]:
         if not self.due_date:
             return None
@@ -609,6 +669,41 @@ class TaskLog(Base):
     @property
     def action_label(self) -> str:
         return LOG_ACTION_LABELS.get(self.action, self.action)
+
+
+class OpLog(Base):
+    """操作日志（审计用）：谁、什么时候、改了哪个对象的什么。
+
+    和 TaskLog 的分工，别混：
+
+    - `TaskLog` 是**办理痕迹**，跟着一件任务走，会打印进任务详情单；
+    - `OpLog` 是**审计痕迹**，跨对象（事件 / 任务 / 账号 / 人员……），
+      只给后台看，不进打印稿。
+
+    为什么要单独一张表：事件和账号根本没有"任务"可挂，塞进 task_logs 只能造
+    假 task_id。审计要的是"谁把密级从秘密改成了公开"，这种事跟任务无关。
+    """
+
+    __tablename__ = "op_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity: Mapped[str] = mapped_column(String(20), default="")  # doc/task/user/staff/...
+    entity_id: Mapped[int] = mapped_column(Integer, default=0)
+    # 冗余存一份可读标识（文号+标题 / 任务编号 / 用户名）：对象删了以后日志还能看懂
+    entity_label: Mapped[str] = mapped_column(String(200), default="")
+    action: Mapped[str] = mapped_column(String(20), default="update")
+    summary: Mapped[str] = mapped_column(String(300), default="")  # 一句话说清干了什么
+    detail: Mapped[str] = mapped_column(Text, default="")  # 字段前后值："密级：内部 → 秘密"
+    operator: Mapped[str] = mapped_column(String(60), default="")  # 操作人用户名
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def entity_label_text(self) -> str:
+        return OP_ENTITY_LABELS.get(self.entity, self.entity)
+
+    @property
+    def action_label(self) -> str:
+        return OP_ACTION_LABELS.get(self.action, self.action)
 
 
 class TaskAttachment(Base):
@@ -712,9 +807,11 @@ USER_ROLE_LABELS = {
 USER_ROLE_CHOICES = list(USER_ROLE_LABELS.items())
 
 # 后台功能模块（权限点）：特权用户按这些模块分别授权
+# 后台模块权限点。
+# 2026-10-26 合并：原「科室维护 depts」并入「人员与科室 staffs」—— 科室页面已经是
+# 人员管理页里的一个标签，拆成两个权限点只会出现「能看人员、改不了科室」的别扭组合。
 PERM_MODULES = [
-    ("depts", "科室维护"),
-    ("staffs", "人员管理"),
+    ("staffs", "人员与科室"),
     ("dicts", "字典维护"),
     ("types", "任务类型"),
     ("system", "系统运维"),
@@ -723,6 +820,15 @@ PERM_MODULES = [
 ]
 PERM_CODES = [c for c, _ in PERM_MODULES]
 PERM_LABELS = {c: lbl for c, lbl in PERM_MODULES}
+
+# 历史权限码 → 现行权限码。老库的 user_perms 里可能还留着 depts，
+# 读权限时统一折算，避免升级后老账号「授权记录明明在、却进不去页面」。
+PERM_ALIASES = {"depts": "staffs"}
+
+
+def normalize_perms(perms) -> set:
+    """把历史权限码折算成现行码（depts → staffs），其余原样保留。"""
+    return {PERM_ALIASES.get(p, p) for p in perms}
 
 
 class User(Base):
@@ -736,11 +842,27 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(60), default="")
     role: Mapped[str] = mapped_column(String(20), default="user")  # admin/privileged/user
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 关联人员（2026-10-26）：账号代表的那位在编人员，为审核流程铺垫。
+    # 可空 —— 纯管理账号（如信息科运维）不一定对应办理人；一个人员最多绑一个账号（唯一索引兜底）。
+    staff_id: Mapped[Optional[int]] = mapped_column(ForeignKey("staffs.id"))
+    # 个人 UI 主题偏好（2026-11-04）：default / dark / medical，存账号、互不干扰
+    theme: Mapped[str] = mapped_column(String(20), default="default")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     perms: Mapped[list["UserPerm"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", order_by="UserPerm.perm"
     )
+    staff: Mapped[Optional["Staff"]] = relationship()
+
+    @property
+    def staff_name(self) -> str:
+        """关联人员姓名，未关联为空串。"""
+        return (self.staff.name or "") if self.staff else ""
+
+    @property
+    def dept(self) -> str:
+        """关联人员所在科室（未关联为空）—— 审核流程按科室找审核人时用。"""
+        return (self.staff.dept or "") if self.staff else ""
 
 
 class UserPerm(Base):
@@ -753,3 +875,61 @@ class UserPerm(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     perm: Mapped[str] = mapped_column(String(20))
     user: Mapped["User"] = relationship(back_populates="perms")
+
+
+class AiToken(Base):
+    """AI 助手（MCP）专用访问令牌：替代统一代理账号，按人分权。
+
+    - 一人可有多把（不同设备），可单独撤销，不与登录密码联动。
+    - prefix 是明文前 10 位（含 tm_ 前缀），仅用于快速定位候选，不是秘密。
+    - token_hash 复用 auth.hash_password 的 PBKDF2 加盐哈希，明文只在生成时显示一次。
+    - revoked / 用户 active 任一失效，令牌立即不可用（MCP 每次调用都重验）。
+    """
+
+    __tablename__ = "ai_tokens"
+    __table_args__ = (Index("ix_ai_tokens_prefix", "prefix"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(60), default="")  # 设备/用途备注
+    prefix: Mapped[str] = mapped_column(String(20), default="")
+    token_hash: Mapped[str] = mapped_column(String(200), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+    user: Mapped["User"] = relationship()
+
+
+class Setting(Base):
+    """全局配置键值对。
+
+    用来存「后台可改、重启/升级都不丢」的配置项，目前主要放审核模式：
+    - approval_mode: "self"（科室自审，别的科室仅记录）/ "strict"（多科室真实审核会签）。
+    存字符串值，按 value_type 在读写时转换。
+    """
+
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), default="")
+    value_type: Mapped[str] = mapped_column(String(20), default="str")  # str/int/bool
+    label: Mapped[str] = mapped_column(String(60), default="")
+    remark: Mapped[str] = mapped_column(String(200), default="")
+
+
+class TaskApproval(Base):
+    """审核 / 会签记录。
+
+    严审模式下，任务涉及的相关科室（责任科室 + 各配合科室）各自由本科室督办人
+    签批一次；全部签批通过才算正式办结。自审模式不强制会签，本表仍可用于留痕。
+    """
+
+    __tablename__ = "task_approvals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(Integer, index=True)
+    dept: Mapped[str] = mapped_column(String(60), default="")  # 本次签批对应的科室
+    approver_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    approver_name: Mapped[str] = mapped_column(String(60), default="")
+    decision: Mapped[str] = mapped_column(String(20), default="approved")  # approved/rejected
+    comment: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

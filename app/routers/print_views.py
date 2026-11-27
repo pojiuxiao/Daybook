@@ -20,6 +20,102 @@ from app.templating import templates
 router = APIRouter(tags=["print"])
 
 
+@router.get("/print/center")
+def print_center(
+    request: Request,
+    db: Session = Depends(get_db),
+    mode: str = "all",
+    year: str = "",
+    dept: str = "",
+    status: str = "",
+    kw: str = "",
+    view: str = "all",
+    doc_id: str = "",
+    def_id: str = "",
+    depts: str = "",
+    owners: str = "",
+):
+    """打印中心主页：先查、先看、再打印。
+
+    三种查询模式：
+    - all：年度台账（沿用年度/科室/状态/关键字/视图筛选）
+    - event：按事件（事件单位+文号+标题），列出该事件拆出的全部任务
+    - def：按周期任务定义，列出该定义生成的所有期次实例
+    三种模式都复用 query_tasks，普通用户仍只看到本科室相关任务。
+    表格内任务名称可点进详情，行内「详情 / 打印」分别进任务详情与单任务打印稿。
+    """
+    user = request.state.user
+    viewer_dept = svc.viewer_dept_for(user)
+
+    # 下拉数据源：事件按收文日期倒序，最近 200 条 + 当前已选那条（避免下拉爆炸）
+    docs = (
+        db.query(IncomingDoc)
+        .order_by(IncomingDoc.received_date.desc().nullslast(), IncomingDoc.id.desc())
+        .limit(200)
+        .all()
+    )
+    defs = db.query(TaskDef).order_by(TaskDef.active.desc(), TaskDef.name).all()
+
+    selected_doc = qint(doc_id)
+    selected_def = qint(def_id)
+
+    tasks: list = []
+    scope = ""
+    if mode == "event":
+        # 未选事件时保持 event 模式，让页面渲染事件下拉框（不能被 else 重置成 all）
+        if selected_doc:
+            doc = db.get(IncomingDoc, selected_doc)
+            if doc:
+                tasks = svc.query_tasks(db, doc_id=selected_doc, view="all", include_archived=True, viewer_dept=viewer_dept, viewer_user=user)
+                scope = "事件：" + ((doc.doc_no + " ") if doc.doc_no else "") + doc.title
+    elif mode == "def":
+        # 未选周期任务时保持 def 模式，让页面渲染周期下拉框
+        if selected_def:
+            defn = db.get(TaskDef, selected_def)
+            if defn:
+                tasks = svc.query_tasks(db, def_id=selected_def, view="all", include_archived=True, viewer_dept=viewer_dept, viewer_user=user)
+                scope = "周期任务：" + defn.name
+    elif mode == "summary":
+        # 按责任科室 / 责任人汇总：沿用年度台账筛选与可见性规则，再在 Python 层分组
+        y = qint(year) or date.today().year
+        tasks = svc.query_tasks(
+            db, year=y, dept=dept, status=status, keyword=kw, view=view,
+            viewer_dept=viewer_dept, viewer_user=user,
+        )
+        scope = f"{y} 年度 · 按责任科室 / 责任人汇总"
+    else:
+        mode = "all"
+        y = qint(year) or date.today().year
+        tasks = svc.query_tasks(
+            db, year=y, dept=dept, status=status, keyword=kw, view=view, viewer_dept=viewer_dept
+        )
+
+    return templates.TemplateResponse(
+        request,
+        "print/center.html",
+        {
+            "mode": mode,
+            "year": qint(year) or date.today().year,
+            "dept": dept,
+            "status": status,
+            "kw": kw,
+            "view": view,
+            "doc_id": selected_doc or "",
+            "def_id": selected_def or "",
+            "docs": docs,
+            "defs": defs,
+            "tasks": tasks,
+            "scope": scope,
+            "summary": _summarize(tasks),
+            "by_dept_owner": _group_by_dept_owner(tasks, db) if mode == "summary" else [],
+            "depts": [d.name for d in db.query(Department).order_by(Department.sort).all()],
+            "sel_depts": depts,
+            "sel_owners": owners,
+            "years": [date.today().year, date.today().year - 1, date.today().year - 2],
+        },
+    )
+
+
 @router.get("/print/list")
 def print_list(
     request: Request,
@@ -33,31 +129,29 @@ def print_list(
     doc_id: str = "",
     def_id: str = "",
 ):
-    # 按事件打印：只打这个事件拆出的任务（精确按 doc_id，不按文号模糊搜，也不受年度限制）
+    user = request.state.user or {}
+    # 可见性口径与台账/中心页一致：普通用户按责任/办理科室过滤（否则打印稿会越权看到全科室任务）
+    viewer_dept = svc.viewer_dept_for(user)
+    # 私密事件：仅登记人 + 指定用户能打印（管理员全局可见）
     d = qint(doc_id)
     if d:
         doc = db.get(IncomingDoc, d)
         if not doc:
             return RedirectResponse("/docs", status_code=303)
-        tasks = svc.query_tasks(db, doc_id=d, view="all", include_archived=True)
-        scope = "事件：" + (f"{doc.doc_no} " if doc.doc_no else "") + doc.title
+        if not svc.can_view_doc(user, doc):
+            return RedirectResponse("/docs?err=" + quote("该事件为私密事件，您没有打印权限。"), status_code=303)
+        tasks = svc.query_tasks(db, doc_id=d, view="all", include_archived=True, viewer_dept=viewer_dept, viewer_user=user)
+        # 按事件打印统一用「事件登记表」样式（与 /print/doc/{id} 同一模板），
+        # 但沿用本路由的可见性过滤结果，普通用户仍只看到责任/办理科室是自己的任务。
+        creator = db.query(User).filter_by(username=doc.created_by).first() if doc.created_by else None
         return templates.TemplateResponse(
             request,
-            "print/list.html",
+            "print/doc.html",
             {
+                "doc": doc,
                 "tasks": tasks,
-                "year": date.today().year,
-                "dept": "",
-                "status": "",
-                "kw": "",
-                "view": "all",
-                "title": title or "事件相关任务清单",
-                "scope": scope,
-                "by_doc": True,
-                "back_url": f"/docs/{doc.id}",
-                "summary": _summarize(tasks),
+                "creator_name": (creator.display_name or creator.username) if creator else doc.created_by,
                 "printed_at": date.today(),
-                "depts": [],
             },
         )
 
@@ -67,7 +161,7 @@ def print_list(
         defn = db.get(TaskDef, di)
         if not defn:
             return RedirectResponse("/defs", status_code=303)
-        tasks = svc.query_tasks(db, def_id=di, view="all", include_archived=True)
+        tasks = svc.query_tasks(db, def_id=di, view="all", include_archived=True, viewer_dept=viewer_dept, viewer_user=user)
         scope = "周期定义：" + defn.name
         return templates.TemplateResponse(
             request,
@@ -90,7 +184,7 @@ def print_list(
         )
 
     y = qint(year) or date.today().year
-    tasks = svc.query_tasks(db, year=y, dept=dept, status=status, keyword=kw, view=view)
+    tasks = svc.query_tasks(db, year=y, dept=dept, status=status, keyword=kw, view=view, viewer_dept=viewer_dept, viewer_user=user)
 
     return templates.TemplateResponse(
         request,
@@ -112,6 +206,36 @@ def print_list(
     )
 
 
+def _split_sel(raw: str) -> list[str]:
+    """解析勾选参数：逗号分隔，去空白。depts 传科室名，owners 传「科室|姓名」。"""
+    return [x.strip() for x in (raw or "").split(",") if x.strip()]
+
+
+def _filter_selected(tasks: list[Task], depts: str, owners: str) -> list[Task]:
+    """按勾选的科室 / 责任人过滤任务（并集）。两者都空表示未勾选，返回全部。
+
+    depts：逗号分隔的责任科室名；owners：逗号分隔的「科室|责任人」。
+    可见性已在 query_tasks 阶段按 viewer_dept/viewer_user 收紧，这里只做用户主动勾选的二次收敛。
+    """
+    dset = set(_split_sel(depts))
+    oset = set()
+    for item in _split_sel(owners):
+        if "|" in item:
+            dept, owner = item.split("|", 1)
+            oset.add((dept, owner))
+        else:
+            oset.add(("", item))
+    if not dset and not oset:
+        return tasks
+    out = []
+    for t in tasks:
+        td = t.dept or ""
+        to = t.owner or ""
+        if td in dset or (td, to) in oset:
+            out.append(t)
+    return out
+
+
 def _summarize(tasks: list[Task]) -> dict:
     from collections import Counter
 
@@ -125,10 +249,121 @@ def _summarize(tasks: list[Task]) -> dict:
     }
 
 
+# 汇总表列定义：状态顺序固定，便于统计表/明细/导出三处口径一致
+SUMMARY_STATUS = [
+    ("done", "已办结"), ("doing", "进行中"), ("reviewing", "待审核"),
+    ("rectifying", "整改中"), ("not_started", "未开始"), ("rejected", "已退回"),
+    ("archived", "已归档"),
+]
+
+
+def _status_counts(tasks: list[Task]) -> dict:
+    """一组任务的状态计数 + 逾期数（供科室/个人/总计三处复用）。"""
+    from collections import Counter
+    c = Counter(t.status for t in tasks)
+    counts = {label: c.get(key, 0) for key, label in SUMMARY_STATUS}
+    counts["合计"] = len(tasks)
+    counts["逾期"] = sum(1 for t in tasks if t.is_overdue)
+    return counts
+
+
+def _group_by_dept_owner(tasks: list[Task], db: Session) -> list[dict]:
+    """按责任科室 → 责任人分组，产出统计表所需的层级数据。
+
+    结构：[{dept, counts, owners:[{owner, counts, tasks:[...]}]}, ...]
+    - 空科室 / 空责任人归入「未指定」，避免漏统计。
+    - 科室顺序按 Department.sort，未在字典中的排最后；责任人按姓名排。
+    """
+    from collections import defaultdict
+
+    by_dept: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for t in tasks:
+        dept = (t.dept or "").strip() or "未指定科室"
+        owner = (t.owner or "").strip() or "未指定责任人"
+        by_dept[dept][owner].append(t)
+
+    # 科室排序：已知科室按 sort，未知科室排最后（按名称）
+    sort_order = {d.name: d.sort for d in db.query(Department).order_by(Department.sort).all()}
+
+    def dept_key(name: str):
+        if name == "未指定科室":
+            return (1, 0, name)
+        return (0, sort_order.get(name, 9999), name)
+
+    result = []
+    for dept in sorted(by_dept, key=dept_key):
+        owners_map = by_dept[dept]
+        owners = []
+        for owner in sorted(owners_map, key=lambda o: (o == "未指定责任人", o)):
+            otasks = owners_map[owner]
+            owners.append({"owner": owner, "counts": _status_counts(otasks), "tasks": otasks})
+        dept_tasks = [t for lst in owners_map.values() for t in lst]
+        result.append({
+            "dept": dept,
+            "counts": _status_counts(dept_tasks),
+            "owners": owners,
+        })
+    return result
+
+
+@router.get("/print/summary")
+def print_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+    year: str = "",
+    dept: str = "",
+    status: str = "",
+    kw: str = "",
+    view: str = "all",
+    depts: str = "",
+    owners: str = "",
+):
+    """汇总打印稿：按责任科室 / 责任人分组的统计表 + 分组明细，A4 横向可打印。
+
+    depts / owners 为打印中心左侧勾选的科室与责任人（并集）；未勾选则打印全部。
+    """
+    user = request.state.user or {}
+    viewer_dept = svc.viewer_dept_for(user)
+    y = qint(year) or date.today().year
+    tasks = svc.query_tasks(
+        db, year=y, dept=dept, status=status, keyword=kw, view=view,
+        viewer_dept=viewer_dept, viewer_user=user,
+    )
+    tasks = _filter_selected(tasks, depts, owners)
+    sel_names = _split_sel(depts) + [x.split("|", 1)[-1] for x in _split_sel(owners)]
+    return templates.TemplateResponse(
+        request,
+        "print/summary.html",
+        {
+            "tasks": tasks,
+            "year": y,
+            "dept": dept,
+            "status": status,
+            "kw": kw,
+            "view": view,
+            "depts": depts,
+            "owners": owners,
+            "sel_label": "、".join(sel_names) if sel_names else "",
+            "title": f"{y} 年度任务汇总表（按责任科室 / 责任人）",
+            "summary": _summarize(tasks),
+            "by_dept_owner": _group_by_dept_owner(tasks, db),
+            "printed_at": date.today(),
+            "scope": f"{y}-01-01 至 {y}-12-31",
+            "status_cols": SUMMARY_STATUS,
+        },
+    )
+
+
 @router.get("/print/task/{tid}")
 def print_task(request: Request, tid: int, db: Session = Depends(get_db)):
     task = db.get(Task, tid)
     if not task:
+        return RedirectResponse("/", status_code=303)
+
+    # 私密任务：仅创建人 + 指定用户能打印（管理员全局可见）
+    user = request.state.user or {}
+    vdept = svc.viewer_dept_for(user)
+    if not svc.can_view_task(user, task, vdept):
         return RedirectResponse("/", status_code=303)
 
     detail = svc.task_detail(db, task)
@@ -145,6 +380,11 @@ def print_doc(request: Request, doc_id: int, db: Session = Depends(get_db)):
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
+
+    # 私密事件：仅登记人 + 指定用户能打印事件表单（管理员全局可见）
+    user = request.state.user or {}
+    if not svc.can_view_doc(user, doc):
+        return RedirectResponse("/docs?err=" + quote("该事件为私密事件，您没有打印权限。"), status_code=303)
 
     tasks = (
         db.query(Task)
@@ -240,6 +480,135 @@ def export_tasks(
     buf.seek(0)
 
     filename = f"task_ledger_{y}.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/export/summary.xlsx")
+def export_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+    year: str = "",
+    dept: str = "",
+    status: str = "",
+    kw: str = "",
+    view: str = "all",
+    depts: str = "",
+    owners: str = "",
+):
+    """导出按责任科室 / 责任人的汇总：Sheet1 统计表，Sheet2 分组明细。可见性规则同打印稿。"""
+    user = request.state.user or {}
+    viewer_dept = svc.viewer_dept_for(user)
+    y = qint(year) or date.today().year
+    tasks = svc.query_tasks(
+        db, year=y, dept=dept, status=status, keyword=kw, view=view,
+        viewer_dept=viewer_dept, viewer_user=user,
+    )
+    tasks = _filter_selected(tasks, depts, owners)
+    groups = _group_by_dept_owner(tasks, db)
+
+    wb = Workbook()
+    thin = Side(style="thin", color="999999")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    head_fill = PatternFill("solid", fgColor="F1EFE8")
+
+    # ---------- Sheet1：统计表（科室行 + 其下责任人行） ----------
+    ws = wb.active
+    ws.title = "汇总统计"
+    stat_headers = ["责任科室", "责任人", "合计", "已办结", "进行中", "待审核",
+                    "整改中", "未开始", "已退回", "已归档", "逾期"]
+    stat_widths = [16, 12, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(stat_headers))
+    c = ws.cell(row=1, column=1, value=f"{y} 年度任务汇总表（按责任科室 / 责任人）")
+    c.font = Font(size=14, bold=True)
+    c.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    for i, (h, w) in enumerate(zip(stat_headers, stat_widths), start=1):
+        cell = ws.cell(row=2, column=i, value=h)
+        cell.font = Font(size=10, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+        cell.fill = head_fill
+        from openpyxl.utils import get_column_letter
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[2].height = 20
+
+    def stat_values(label1, label2, counts):
+        return [label1, label2, counts["合计"]] + [counts[label] for _, label in SUMMARY_STATUS] + [counts["逾期"]]
+
+    r = 3
+    for g in groups:
+        # 科室小计行
+        for col, v in enumerate(stat_values(g["dept"], "科室小计", g["counts"]), start=1):
+            cell = ws.cell(row=r, column=col, value=v)
+            cell.border = border
+            cell.font = Font(size=10, bold=True)
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.fill = PatternFill("solid", fgColor="FAFAF5")
+        r += 1
+        for o in g["owners"]:
+            for col, v in enumerate(stat_values(g["dept"], o["owner"], o["counts"]), start=1):
+                cell = ws.cell(row=r, column=col, value=v)
+                cell.border = border
+                cell.font = Font(size=10)
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            r += 1
+    # 总计行
+    total_counts = _status_counts(tasks)
+    for col, v in enumerate(stat_values("总计", "", total_counts), start=1):
+        cell = ws.cell(row=r, column=col, value=v)
+        cell.border = border
+        cell.font = Font(size=10, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.fill = head_fill
+
+    # ---------- Sheet2：分组明细 ----------
+    ws2 = wb.create_sheet("分组明细")
+    detail_headers = ["序号", "责任科室", "责任人", "任务编号", "任务名称",
+                      "办理状态", "下达日期", "完成时限", "办结日期", "逾期"]
+    detail_widths = [6, 14, 10, 16, 34, 10, 12, 12, 12, 8]
+    for i, (h, w) in enumerate(zip(detail_headers, detail_widths), start=1):
+        cell = ws2.cell(row=1, column=i, value=h)
+        cell.font = Font(size=10, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+        cell.fill = head_fill
+        from openpyxl.utils import get_column_letter
+        ws2.column_dimensions[get_column_letter(i)].width = w
+    ws2.row_dimensions[1].height = 20
+
+    idx = 0
+    for g in groups:
+        for o in g["owners"]:
+            for t in o["tasks"]:
+                idx += 1
+                row = idx + 1
+                vals = [
+                    idx, g["dept"], o["owner"], t.code, t.title, t.status_label,
+                    t.issue_date.isoformat() if t.issue_date else "",
+                    t.due_date.isoformat() if t.due_date else "常态化",
+                    t.finish_date.isoformat() if t.finish_date else "",
+                    "是" if t.is_overdue else "",
+                ]
+                for col, v in enumerate(vals, start=1):
+                    cell = ws2.cell(row=row, column=col, value=v)
+                    cell.font = Font(size=10)
+                    cell.border = border
+                    cell.alignment = Alignment(
+                        horizontal="left" if col in (5,) else "center",
+                        vertical="center", wrap_text=(col == 5),
+                    )
+                ws2.row_dimensions[row].height = 20
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"task_summary_{y}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

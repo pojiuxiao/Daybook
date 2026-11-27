@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+{% block title %}打印中心 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<style>
+  /* 左栏选择器：项数不要套 .num 的 48px 定宽，否则「4 项」折成两行 */
+  .sum-pick-tbl td:last-child { width: auto; white-space: nowrap; text-align: right; }
+</style>
+<div class="page-head">
+  <div>
+    <h1>打印中心</h1>
+    <div class="sub">先按条件查询，确认清单无误后再打印或导出，具体任务可点进详情查看。</div>
+  </div>
+  <div class="btn-row">
+    {% if mode == 'all' %}
+    <a class="btn primary" href="/print/list?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">打印此清单</a>
+    <a class="btn" href="/export/tasks.xlsx?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">导出 Excel</a>
+    {% elif mode == 'event' and doc_id %}
+    <a class="btn primary" href="/print/list?doc_id={{ doc_id }}">打印此清单</a>
+    {% elif mode == 'def' and def_id %}
+    <a class="btn primary" href="/print/list?def_id={{ def_id }}">打印此清单</a>
+    {% elif mode == 'summary' %}
+    <a class="btn primary" href="/print/summary?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">打印汇总表</a>
+    <a class="btn" href="/export/summary.xlsx?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">导出 Excel</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="filter-bar" style="flex-wrap:wrap;gap:10px;align-items:flex-end;">
+  <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2);">
+    查询模式
+    <span style="display:inline-flex;gap:6px;">
+      <a class="btn {{ 'primary' if mode == 'all' else '' }}" href="/print/center?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">年度台账</a>
+      <a class="btn {{ 'primary' if mode == 'event' else '' }}" href="/print/center?mode=event">按事件</a>
+      <a class="btn {{ 'primary' if mode == 'def' else '' }}" href="/print/center?mode=def">按周期任务</a>
+      <a class="btn {{ 'primary' if mode == 'summary' else '' }}" href="/print/center?mode=summary">按科室/个人汇总</a>
+    </span>
+  </label>
+
+  {% if mode == 'event' %}
+  <form method="get" action="/print/center" style="display:flex;gap:8px;align-items:center;">
+    <input type="hidden" name="mode" value="event">
+    <select name="doc_id" onchange="this.form.submit()" style="max-width:420px;">
+      <option value="">— 请选择事件 —</option>
+      {% for d in docs %}
+      <option value="{{ d.id }}" {{ 'selected' if d.id == doc_id else '' }}>{{ d.doc_no }} {{ d.title }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% elif mode == 'def' %}
+  <form method="get" action="/print/center" style="display:flex;gap:8px;align-items:center;">
+    <input type="hidden" name="mode" value="def">
+    <select name="def_id" onchange="this.form.submit()" style="max-width:420px;">
+      <option value="">— 请选择周期任务 —</option>
+      {% for df in defs %}
+      <option value="{{ df.id }}" {{ 'selected' if df.id == def_id else '' }}>{{ df.name }}{% if not df.active %}（已停用）{% endif %}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% else %}
+  <form method="get" action="/print/center" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <input type="hidden" name="mode" value="{{ 'summary' if mode == 'summary' else 'all' }}">
+    <select name="year">
+      {% for y in years %}
+      <option value="{{ y }}" {{ 'selected' if y == year else '' }}>{{ y }} 年度</option>
+      {% endfor %}
+    </select>
+    <select name="dept">
+      <option value="">全部科室</option>
+      {% for d in depts %}
+      <option value="{{ d }}" {{ 'selected' if d == dept else '' }}>{{ d }}</option>
+      {% endfor %}
+    </select>
+    <select name="status">
+      <option value="">全部状态（不含归档）</option>
+      <option value="open" {{ 'selected' if status == 'open' else '' }}>在办（未完结）</option>
+      <option value="overdue" {{ 'selected' if status == 'overdue' else '' }}>已逾期</option>
+      {% for k, v in STATUS_LABELS.items() %}
+      <option value="{{ k }}" {{ 'selected' if status == k else '' }}>{{ v }}</option>
+      {% endfor %}
+    </select>
+    <select name="view">
+      <option value="all" {{ 'selected' if view == 'all' else '' }}>全部视图</option>
+      <option value="main" {{ 'selected' if view == 'main' else '' }}>主线视图</option>
+    </select>
+    <input type="text" name="kw" value="{{ kw }}" placeholder="搜索任务名称 / 编号 / 科室 / 责任人">
+    <button class="btn" type="submit">查询</button>
+    <a class="btn" href="/print/center">重置</a>
+  </form>
+  {% endif %}
+</div>
+
+{% if scope %}
+<div class="flash" style="margin-top:12px;">当前范围：{{ scope }}　·　共 {{ summary.total }} 项</div>
+{% elif mode != 'all' %}
+<div class="flash" style="margin-top:12px;">请选择{% if mode == 'event' %}事件{% else %}周期任务{% endif %}后查看清单。</div>
+{% endif %}
+
+{% if mode == 'summary' %}<div class="two-col" id="sumTwoCol" style="margin-top:14px;">
+<div class="col-side">
+  <div class="card" style="padding:0;">
+    <div class="card-head" style="padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600;display:flex;justify-content:space-between;align-items:center;">
+      <span>责任科室 / 责任人 <span style="color:var(--text-3);font-weight:400;font-size:12px;">（可多选）</span></span>
+      <button class="btn" id="sumClear" type="button" style="padding:2px 8px;font-size:12px;">清空</button>
+    </div>
+    <div style="padding:8px 12px;border-bottom:1px solid var(--line);background:var(--bg-subtle,#F0F5FA);">
+      <label style="cursor:pointer;font-weight:600;font-size:13px;"><input type="checkbox" id="sumAll"> 全部任务（{{ summary.total }} 项）</label>
+    </div>
+    <div style="max-height:520px;overflow:auto;">
+      <table class="grid sum-pick-tbl" style="width:100%;">
+        <tbody>
+          {% if not by_dept_owner %}<tr><td class="empty" colspan="3">当前范围内暂无任务</td></tr>{% endif %}
+          {% for g in by_dept_owner %}
+          <tr class="sum-dept-row">
+            <td style="width:28px;text-align:center;"><input type="checkbox" class="sum-dept-chk" data-dept="{{ g.dept }}"></td>
+            <td><span class="sum-toggle" data-dept="{{ g.dept }}" style="cursor:pointer;color:var(--text-3);font-weight:700;display:inline-block;width:14px;">▸</span><b class="sum-dept-name" data-dept="{{ g.dept }}" style="cursor:pointer;">{{ g.dept }}</b></td>
+            <td class="num"><b>{{ g.counts['合计'] }} 项</b></td>
+          </tr>
+          {% for o in g.owners %}
+          <tr class="sum-owner-row" data-dept="{{ g.dept }}" data-owner="{{ o.owner }}" style="display:none;">
+            <td style="text-align:center;"><input type="checkbox" class="sum-owner-chk" data-dept="{{ g.dept }}" data-owner="{{ o.owner }}"></td>
+            <td style="color:var(--text-2);padding-left:26px;">↳ {{ o.owner }}</td>
+            <td class="num" style="color:var(--text-3);">{{ o.counts['合计'] }} 项</td>
+          </tr>
+          {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="padding:10px 12px;border-top:1px solid var(--line);font-size:11px;color:var(--text-3);">
+      每行右侧数字为科室小计（该科室任务数）；点科室名展开人员，勾选后右侧联动，再点「打印已选择」。
+    </div>
+  </div>
+</div>
+<div class="col-main">
+  <div class="card">
+    <div class="card-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div>
+        <b id="sumCurLabel" style="font-size:15px;">全部任务</b>
+        <span id="sumCurCount" style="color:var(--text-3);font-size:12px;">　共 {{ summary.total }} 项</span>
+      </div>
+      <div class="btn-row" style="display:inline-flex;gap:6px;">
+        <button class="btn primary" id="sumPrintSel" type="button">打印已选择（<span id="sumSelCount">0</span> 项）</button>
+      </div>
+    </div>
+{% endif %}
+
+<div class="table-wrap" style="margin-top:8px;">
+  <table class="grid" id="sumDetailTbl">
+    <thead>
+      <tr>
+        <th class="num">序号</th>
+        <th class="nowrap">任务编号</th>
+        <th>任务名称</th>
+        <th class="nowrap">责任科室</th>
+        <th class="nowrap">办理科室</th>
+        <th class="nowrap">责任人</th>
+        <th class="nowrap">完成时限</th>
+        <th class="nowrap">状态</th>
+        <th class="nowrap">操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in tasks %}
+      <tr class="sum-detail-row" data-dept="{{ t.dept or '' }}" data-owner="{{ t.owner or '' }}">
+        <td class="num">{{ loop.index }}</td>
+        <td class="nowrap" style="color:var(--text-3);font-size:12px;">{{ t.code }}</td>
+        <td class="title-cell">
+          <a href="/tasks/{{ t.id }}">{{ t.title }}</a>
+          {% if t.period_label %}<span class="tag-line">· {{ t.period_label }} 期</span>{% endif %}
+          {% if t.relation == 'rectify' %}<span class="tag warning">整改</span>{% endif %}
+          {% if t.doc %}<div style="font-size:11px;color:var(--text-3);font-weight:400;">{{ t.doc.source_org }} {{ t.doc.doc_no }}</div>{% endif %}
+        </td>
+        <td class="nowrap">{{ t.dept or '—' }}</td>
+        <td class="nowrap">{{ t.handle_dept or '—' }}</td>
+        <td class="nowrap">{{ t.owner or '—' }}</td>
+        <td class="nowrap">
+          {% if t.due_date %}
+            {% if t.is_overdue %}
+              <span style="color:var(--danger)">{{ t.due_date | d }}</span>
+            {% elif t.days_left is not none and t.days_left <= 3 and t.status not in ('done', 'archived') %}
+              <span style="color:var(--warning)">{{ t.due_date | d }}</span>
+            {% else %}{{ t.due_date | d }}{% endif %}
+          {% else %}<span class="tag-line">常态化</span>{% endif %}
+        </td>
+        <td class="nowrap">
+          <span class="tag {{ t.status_tone }}">{{ t.status_label }}</span>
+          {% if t.progress and t.status not in ('done', 'archived') %}
+          <span class="tag-line">{{ t.progress }}%</span>
+          {% endif %}
+        </td>
+        <td class="actions">
+          <a href="/tasks/{{ t.id }}">详情</a>
+          <a href="/print/task/{{ t.id }}" target="_blank">打印</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="empty">没有符合条件的任务。可调整上方查询条件，或先到「事件登记」新增任务。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if summary.total %}
+<div class="metrics" style="margin-top:14px;">
+  <div class="metric"><div class="label">合计</div><div class="value">{{ summary.total }}</div></div>
+  {% for label, n in summary['items'] %}
+  <div class="metric"><div class="label">{{ label }}</div><div class="value">{{ n }}</div></div>
+  {% endfor %}
+  {% if summary.overdue %}
+  <div class="metric"><div class="label">逾期</div><div class="value danger">{{ summary.overdue }}</div></div>
+  {% endif %}
+</div>
+{% endif %}
+{% if mode == 'summary' %}
+  </div><!-- /card -->
+</div><!-- /col-main -->
+</div><!-- /two-col -->
+<script>
+/* 汇总页两栏：科室折叠 + 科室/人员多选 + 右侧联动 + 打印已选择 */
+(function(){
+  var col = document.getElementById('sumTwoCol');
+  if(!col) return;
+  var rows = [].slice.call(col.querySelectorAll('.sum-detail-row'));
+  var label = document.getElementById('sumCurLabel');
+  var countEl = document.getElementById('sumCurCount');
+  var selCountEl = document.getElementById('sumSelCount');
+  var allChk = document.getElementById('sumAll');
+  var clearBtn = document.getElementById('sumClear');
+  var printBtn = document.getElementById('sumPrintSel');
+  var metrics = col.querySelector('.metrics');
+  var deptChks = [].slice.call(col.querySelectorAll('.sum-dept-chk'));
+  var ownerChks = [].slice.call(col.querySelectorAll('.sum-owner-chk'));
+  var togglers = [].slice.call(col.querySelectorAll('.sum-toggle, .sum-dept-name'));
+  // 从服务端恢复勾选（从打印稿「返回」时）
+  var initDepts = {{ (sel_depts or '').split(',') | tojson }};
+  var initOwners = {{ (sel_owners or '').split(',') | tojson }};
+
+  function k(dept, owner){ return dept + '|' + owner; }
+  function selectedDepts(){ return deptChks.filter(function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-dept'); }); }
+  function selectedOwners(){ return ownerChks.filter(function(c){ return c.checked; }).map(function(c){ return k(c.getAttribute('data-dept'), c.getAttribute('data-owner')); }); }
+
+  function rowVisible(r){
+    var ds = selectedDepts(), os = selectedOwners();
+    if(!ds.length && !os.length) return true; // 未勾选 = 全部
+    var d = r.getAttribute('data-dept') || '', o = r.getAttribute('data-owner') || '';
+    return ds.indexOf(d) >= 0 || os.indexOf(k(d, o)) >= 0;
+  }
+  function refresh(){
+    var shown = 0;
+    rows.forEach(function(r){ var v = rowVisible(r); r.style.display = v ? '' : 'none'; if(v) shown++; });
+    var nSel = selectedDepts().length + selectedOwners().length;
+    if(label) label.textContent = nSel ? '已选择' : '全部任务';
+    if(countEl) countEl.textContent = '　共 ' + shown + ' 项';
+    if(selCountEl) selCountEl.textContent = shown;
+    if(metrics) metrics.style.display = nSel ? 'none' : '';
+    if(allChk){
+      var allD = deptChks.length, nD = selectedDepts().length;
+      allChk.checked = allD > 0 && nD === allD;
+      allChk.indeterminate = nD > 0 && nD < allD;
+    }
+  }
+  function applyInit(){
+    initDepts.filter(Boolean).forEach(function(d){ var c = deptChks.filter(function(x){ return x.getAttribute('data-dept') === d; })[0]; if(c) c.checked = true; });
+    initOwners.filter(Boolean).forEach(function(item){
+      var p = item.split('|'), d = p[0];
+      var c = ownerChks.filter(function(x){ return k(x.getAttribute('data-dept'), x.getAttribute('data-owner')) === item; })[0];
+      if(c) c.checked = true;
+      // 有勾选责任人则展开其科室
+      col.querySelectorAll('.sum-owner-row[data-dept="' + d + '"]').forEach(function(tr){ tr.style.display = ''; });
+      col.querySelectorAll('.sum-toggle[data-dept="' + d + '"]').forEach(function(t){ t.textContent = '▾'; t.classList.add('open'); });
+    });
+  }
+
+  // 科室展开 / 收起（箭头和科室名都能点）
+  togglers.forEach(function(t){
+    t.addEventListener('click', function(){
+      var d = t.getAttribute('data-dept');
+      var tg = col.querySelector('.sum-toggle[data-dept="' + d + '"]');
+      var open = tg && tg.classList.contains('open');
+      col.querySelectorAll('.sum-owner-row[data-dept="' + d + '"]').forEach(function(r){ r.style.display = open ? 'none' : ''; });
+      if(tg){ tg.textContent = open ? '▸' : '▾'; tg.classList.toggle('open', !open); }
+    });
+  });
+  deptChks.forEach(function(c){ c.addEventListener('change', refresh); });
+  ownerChks.forEach(function(c){ c.addEventListener('change', refresh); });
+  if(allChk) allChk.addEventListener('change', function(){
+    deptChks.forEach(function(c){ c.checked = allChk.checked; });
+    ownerChks.forEach(function(c){ c.checked = allChk.checked; });
+    if(allChk.checked){
+      col.querySelectorAll('.sum-owner-row').forEach(function(r){ r.style.display = ''; });
+      col.querySelectorAll('.sum-toggle').forEach(function(t){ t.textContent = '▾'; t.classList.add('open'); });
+    }
+    refresh();
+  });
+  if(clearBtn) clearBtn.addEventListener('click', function(){
+    deptChks.forEach(function(c){ c.checked = false; });
+    ownerChks.forEach(function(c){ c.checked = false; });
+    refresh();
+  });
+  if(printBtn) printBtn.addEventListener('click', function(){
+    var ds = selectedDepts(), os = selectedOwners();
+    var q = new URLSearchParams({
+      year: '{{ year }}', dept: '{{ dept }}', status: '{{ status }}',
+      kw: '{{ kw }}', view: '{{ view }}'
+    });
+    if(ds.length) q.set('depts', ds.join(','));
+    if(os.length) q.set('owners', os.join(','));
+    window.open('/print/summary?' + q.toString(), '_blank');
+  });
+
+  applyInit();
+  refresh();
+})();
+</script>
+{% endif %}
+{% endblock %}

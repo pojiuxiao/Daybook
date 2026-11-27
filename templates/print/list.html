@@ -4,96 +4,11 @@
   <meta charset="utf-8">
   <title>{{ title }}</title>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
-  <style>
-    @page { size: A4 landscape; margin: 12mm 10mm 14mm; }
-    html, body { background: #EEECE6; }
-    body { padding: 18px 0 40px; font-size: 13px; }
-
-    .toolbar {
-      max-width: 1000px;
-      margin: 0 auto 14px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 12px 16px;
-    }
-    .toolbar .tip { font-size: 12px; color: var(--text-3); margin-left: auto; }
-
-    .sheet {
-      max-width: 1000px;
-      margin: 0 auto;
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 26px 30px 22px;
-    }
-    .sheet h1 {
-      text-align: center;
-      font-size: 19px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      margin: 0 0 6px;
-    }
-    .sheet .sheet-sub {
-      text-align: center;
-      font-size: 12px;
-      color: var(--text-2);
-      margin-bottom: 16px;
-    }
-
-    table.ledger {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      font-size: 12px;
-    }
-    table.ledger th {
-      border: 0.5pt solid #7A7A76;
-      background: #F1EFE8;
-      padding: 6px 5px;
-      font-weight: 600;
-      text-align: center;
-    }
-    table.ledger td {
-      border: 0.5pt solid #7A7A76;
-      padding: 6px 5px;
-      vertical-align: middle;
-      word-break: break-all;
-    }
-    table.ledger tr { page-break-inside: avoid; }
-    .c { text-align: center; }
-
-    .sheet-foot {
-      display: flex;
-      justify-content: space-between;
-      gap: 20px;
-      margin-top: 12px;
-      font-size: 12px;
-      color: var(--text-2);
-    }
-    .sign-row {
-      display: flex;
-      justify-content: flex-end;
-      gap: 40px;
-      margin-top: 26px;
-      font-size: 12.5px;
-    }
-
-    @media print {
-      html, body { background: #fff; padding: 0; }
-      .toolbar { display: none !important; }
-      .sheet { max-width: none; border: none; border-radius: 0; padding: 0; }
-      table.ledger th { background: #F1EFE8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    }
-  </style>
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
 </head>
-<body>
+<body class="rpt-body">
 
-<div class="toolbar no-print">
+<div class="rpt-toolbar no-print">
   <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
   {% if by_doc or by_def %}
   <a class="btn" href="{{ back_url }}">返回</a>
@@ -122,22 +37,30 @@
     <button class="btn" type="submit">重新生成</button>
   </form>
   {% endif %}
-  <span class="tip">打印时建议在浏览器中选择「横向 / A4」，并关闭页眉页脚</span>
+  <span class="rpt-tip">打印时请选择「横向 / A4」，并关闭浏览器页眉页脚</span>
 </div>
 
-<div class="sheet">
-  <h1>{{ title }}</h1>
-  <div class="sheet-sub">
-    {% if dept %}责任科室：{{ dept }}　|　{% endif %}
-    {% if by_doc or by_def %}{{ scope }}　|　{% else %}统计范围：{{ scope }}　|　{% endif %}
-    制表日期：{{ printed_at | d }}　|　共 {{ summary.total }} 项
+<div class="rpt-page">
+  <div class="rpt-head">
+    <h1>{{ title }}</h1>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      {% if dept %}<span class="rpt-meta-item">责任科室　<b>{{ dept }}</b></span>{% endif %}
+      {% if by_doc or by_def %}
+      <span class="rpt-meta-item">{{ scope }}</span>
+      {% else %}
+      <span class="rpt-meta-item">统计范围　<b>{{ scope }}</b></span>
+      {% endif %}
+      <span class="rpt-meta-item">制表日期　<b>{{ printed_at | d }}</b></span>
+      <span class="rpt-meta-item">共 {{ summary.total }} 项</span>
+    </div>
   </div>
 
-  <table class="ledger">
+  <table class="rpt-tbl">
     <colgroup>
-      <col style="width:4%"><col style="width:8%"><col style="width:12%"><col style="width:26%">
-      <col style="width:8%"><col style="width:7%"><col style="width:8%"><col style="width:8%">
-      <col style="width:7%"><col style="width:8%"><col style="width:4%">
+      <col style="width:3.5%"><col style="width:14%"><col style="width:12%"><col style="width:22%">
+      <col style="width:6.5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:7.5%">
+      <col style="width:8.5%"><col style="width:7.5%"><col style="width:4%">
     </colgroup>
     <thead>
       <tr>
@@ -158,35 +81,36 @@
       {% for t in tasks %}
       <tr>
         <td class="c">{{ loop.index }}</td>
-        <td class="c">{{ t.code }}</td>
-        <td>{% if t.doc %}{{ t.doc.source_org }}<br>{{ t.doc.doc_no }}{% else %}—{% endif %}</td>
-        <td>{{ t.title }}{% if t.period_label %}（{{ t.period_label }}）{% endif %}{% if t.relation == 'rectify' %}［整改］{% endif %}</td>
+        <td class="c nowrap" style="font-size:10.5px;">{{ t.code }}</td>
+        <td class="l nowrap" style="font-size:10.5px;">{% if t.doc %}{{ t.doc.source_org }}<br>{{ t.doc.doc_no }}{% else %}—{% endif %}</td>
+        <td class="l">{{ t.title }}{% if t.period_label %}（{{ t.period_label }}）{% endif %}{% if t.relation == 'rectify' %}［整改］{% endif %}</td>
         <td class="c">{{ t.dept or '—' }}</td>
         <td class="c">{{ t.owner or '—' }}</td>
-        <td class="c">{{ t.issue_date | d }}</td>
-        <td class="c">{{ t.due_date | d if t.due_date else '常态化' }}</td>
-        <td class="c">{{ t.status_label }}</td>
-        <td class="c">{{ t.finish_date | d }}</td>
+        <td class="c nowrap">{{ t.issue_date | d }}</td>
+        <td class="c nowrap">{{ t.due_date | d if t.due_date else '常态化' }}</td>
+        <td class="c">
+          {% if t.is_overdue %}<span class="rpt-chip overdue">{{ t.status_label }}</span>
+          {% else %}{{ t.status_label }}{% endif %}
+        </td>
+        <td class="c nowrap">{{ t.finish_date | d }}</td>
         <td class="c">{{ t.attachments | length }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="11" class="c" style="padding:26px;">暂无符合条件的任务记录</td></tr>
+      <tr><td colspan="11" class="c" style="padding:28px;">暂无符合条件的任务记录</td></tr>
       {% endfor %}
     </tbody>
   </table>
 
-  <div class="sheet-foot">
+  <div class="rpt-foot">
     <span>
-      合计 {{ summary.total }} 项　|　
-      {% for label, n in summary['items'] %}{{ label }} {{ n }}{% if not loop.last %}　|　{% endif %}{% endfor %}
-      {% if summary.overdue %}　|　逾期 {{ summary.overdue }} 项{% endif %}
+      {% for label, n in summary['items'] %}{{ label }} {{ n }}{% if not loop.last %}　·　{% endif %}{% endfor %}
+      {% if summary.overdue %}　·　逾期 {{ summary.overdue }} 项{% endif %}
     </span>
     <span>制表人：____________</span>
   </div>
-
-  <div class="sign-row">
-    <span>审核人：____________</span>
-    <span>日期：____________</span>
+  <div class="rpt-sign two">
+    <div class="rpt-sign-cell"><span>审核人：</span><span class="rpt-sign-line"></span></div>
+    <div class="rpt-sign-cell"><span>日　期：</span><span class="rpt-sign-line"></span></div>
   </div>
 </div>
 

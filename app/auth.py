@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import time
+from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import Depends, Request
@@ -24,7 +25,14 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, get_db
-from app.models import PERM_CODES, User, UserPerm
+from app.models import (
+    PERM_ALIASES,
+    PERM_CODES,
+    AiToken,
+    User,
+    UserPerm,
+    normalize_perms,
+)
 
 
 class AuthRedirect(Exception):
@@ -114,6 +122,82 @@ def verify_password(pw: str, stored: str) -> bool:
         return False
 
 
+# ---------------------------------------------------------------- AI 助手令牌（PAT）
+#
+# 设计要点：
+# - 明文只在 create_ai_token 返回时显示一次，库里只存 prefix + PBKDF2 哈希；
+# - prefix 是 tm_ + 7 位随机串，只用来缩小查询范围，不是秘密；
+# - 令牌与登录密码互相独立（改密码不影响 MCP，撤销令牌也不影响登录）；
+# - 用户停用 / 令牌撤销后，下一次 MCP 调用立刻失效（每次调用都重验）。
+
+TOKEN_PREFIX = "tm_"
+
+
+def make_ai_token() -> str:
+    """生成一把新的明文令牌，形如 tm_xxxxxxxx...（约 35 字符）。"""
+    return TOKEN_PREFIX + secrets.token_urlsafe(24)
+
+
+def token_prefix(token: str) -> str:
+    return token[:10] if token else ""
+
+
+def create_ai_token(db: Session, user_id: int, name: str = "") -> tuple[AiToken, str]:
+    """为指定用户生成令牌。返回 (记录, 明文)；明文仅此一次可见。"""
+    u = db.get(User, user_id)
+    if not u or not u.active:
+        raise ValueError("用户不存在或已停用，不能生成 AI 密钥")
+    token = make_ai_token()
+    rec = AiToken(
+        user_id=user_id,
+        name=(name or "").strip()[:60],
+        prefix=token_prefix(token),
+        token_hash=hash_password(token),
+        active=True,
+    )
+    db.add(rec)
+    db.commit()
+    return rec, token
+
+
+def resolve_ai_token(db: Session, token: str, *, touch: bool = True) -> User | None:
+    """校验令牌并返回所属用户；无效/撤销/用户停用一律返回 None。
+
+    touch=True 时顺带更新 last_used_at（1 分钟内只写一次，减少与 Web 的 SQLite 争用）。
+    MCP 鉴权走可写连接才传 True；只读场景传 False。
+    """
+    if not token or not token.startswith(TOKEN_PREFIX):
+        return None
+    pfx = token_prefix(token)
+    for rec in db.query(AiToken).filter_by(prefix=pfx, active=True).all():
+        if not verify_password(token, rec.token_hash):
+            continue
+        u = db.get(User, rec.user_id)
+        if not u or not u.active:
+            return None
+        if touch and (
+            not rec.last_used_at
+            or (datetime.now() - rec.last_used_at).total_seconds() > 60
+        ):
+            rec.last_used_at = datetime.now()
+            db.commit()
+        return u
+    return None
+
+
+def revoke_ai_token(db: Session, token_id: int, *, user_id: int | None = None) -> bool:
+    """撤销令牌。传 user_id 时只能撤自己的（自助页用），管理员不传可撤任意。"""
+    q = db.query(AiToken).filter_by(id=token_id, active=True)
+    if user_id is not None:
+        q = q.filter_by(user_id=user_id)
+    rec = q.first()
+    if not rec:
+        return False
+    rec.active = False
+    db.commit()
+    return True
+
+
 # ---------------------------------------------------------------- 权限判定
 
 def user_perm_set(u: User, db: Session) -> set:
@@ -122,7 +206,8 @@ def user_perm_set(u: User, db: Session) -> set:
         return set(PERM_CODES)
     if u.role == "user":
         return set()
-    return {p.perm for p in db.query(UserPerm).filter_by(user_id=u.id).all()}
+    # normalize_perms：老库里的 depts 折算成 staffs，权限合并不丢授权
+    return normalize_perms(p.perm for p in db.query(UserPerm).filter_by(user_id=u.id).all())
 
 
 # ---------------------------------------------------------------- 依赖（路由用）
@@ -165,6 +250,8 @@ def require_admin(request: Request, db: Session = Depends(get_db)):
 
 def require_perm(perm: str):
     """工厂：要求当前用户拥有某后台模块权限（admin 全过；privileged 按授权；user 禁入）。"""
+    # 老权限码折算（depts → staffs）：路由里万一还写着旧码，不至于直接把人挡在外面
+    perm = PERM_ALIASES.get(perm, perm)
 
     def dep(request: Request, db: Session = Depends(get_db)):
         u = get_current_user(request, db)

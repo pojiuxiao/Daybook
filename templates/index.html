@@ -121,7 +121,7 @@
         <th>任务名称</th>
         <th class="nowrap">责任科室</th>
         <th class="nowrap">责任人</th>
-        <th class="nowrap">任务类型</th>
+        <th class="nowrap">办理科室</th>
         <th class="nowrap">完成时限</th>
         <th class="nowrap">状态</th>
         <th class="nowrap">操作</th>
@@ -136,15 +136,17 @@
         </td>
         <td class="nowrap" style="color:var(--text-3);font-size:12px;">{{ t.code }}</td>
         <td class="title-cell {{ t.importance_tone }}">
+          {% if t.urge_count and t.status != 'reviewing' %}<span class="urge-badge" title="该任务已被催办 {{ t.urge_count }} 次">催办 {{ t.urge_count }}</span>{% endif %}
           <a href="/tasks/{{ t.id }}">{{ t.title }}</a>
           {% if t.period_label %}<span class="tag-line">· {{ t.period_label }} 期</span>{% endif %}
           {% if t.relation == 'rectify' %}<span class="tag warning">整改</span>{% endif %}
+          {% if t.is_backfill %}<span class="tag" style="background:var(--teal-bg);color:var(--teal);" title="办结日期 {{ t.finish_date | d }} 早于今天，属事后补录">补录</span>{% endif %}
           {% if t.children %}<span class="tag muted">含 {{ t.children | length }} 项整改</span>{% endif %}
           {% if t.doc %}<div style="font-size:11px;color:var(--text-3);font-weight:400;">{{ t.doc.source_org }} {{ t.doc.doc_no }}</div>{% endif %}
         </td>
         <td class="nowrap">{{ t.dept or '—' }}</td>
         <td class="nowrap">{{ t.owner or '—' }}</td>
-        <td class="nowrap">{% if t.type_label %}<span class="tag info">{{ t.type_label }}</span>{% else %}—{% endif %}</td>
+        <td class="nowrap">{{ t.handle_dept or '—' }}</td>
         <td class="nowrap">
           {% if t.due_date %}
             {% if t.is_overdue %}

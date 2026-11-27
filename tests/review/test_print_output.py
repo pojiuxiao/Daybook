@@ -45,6 +45,10 @@ db = dbmod.SessionLocal()
 
 db.add(models.User(username="admin", display_name="管理员",
                    password_hash=hash_password("admin123"), role="admin", active=True))
+# 2026-10-26 起责任人 / 科室必须在基础数据里存在才允许录入（G1 守卫）。
+# 前端下拉本来也只能选出库里的人，所以测试数据里要先把人和科室建出来。
+db.add(models.Staff(name="大杨", dept="信息科", role="handler", active=True))
+db.add(models.Department(name="信息科", sort=1, active=True))
 db.commit()
 
 client = TestClient(main_mod.app)
@@ -140,8 +144,10 @@ h = r.text
 check("含本事件全部 3 条任务", all(x in h for x in ["导出医保结算明细", "补齐材料", "去年下达的老任务"]),
       "缺任务名")
 check("不含其他事件的任务", "别的事件的任务" not in h)
-check("合计条数=3", "共 3 项" in h)
-check("副标题显示事件信息", "事件：" in h and "医保基金专项检查通知" in h)
+check("已拆任务数=3", "已拆任务" in h and "3 项" in h)
+check("显示事件标题字段", "事件标题" in h and "医保基金专项检查通知" in h)
+check("登记表样式(字段表+审核+签字)", "密级" in h and "审核意见" in h and "登记人签字" in h)
+check("按事件打印与事件登记表同样式", "事件登记表" in h)
 check("返回按钮回到事件详情", f"/docs/{doc.id}" in h)
 check("按事件打印不显示年度筛选表单", "重新生成" not in h)
 

@@ -6,6 +6,11 @@
 .env
 .env.local
 
+# ---- MCP 增值模块：源码不进公开仓库，独立发包 ----
+# 2026-11-28 大杨拍板：主程序免费开源，MCP 作为增值单独售卖。
+# 整个 mcp/ 目录从版本库移除（本地保留）；证书私钥更要绝不入库。
+mcp/
+
 # ---- 运行时数据（台账库 + 档案 + 备份，属于业务数据）----
 data/
 !data/.gitkeep
@@ -41,6 +46,16 @@ dist/
 .ruff_cache/
 .coverage
 htmlcov/
+
+# ---- 审查截图 / 临时浏览器 profile / 测试数据快照（调试产物，不入库）----
+tests/review/_*shots/
+tests/review/_flow_out/
+tests/review/wb_login_*/
+tests/review/_restore_report.txt
+reset_admin_pw.py
+_checkuser_tmp.py
+tmp_fix_rw0003.py
+tmp_rw_check.py
 
 # ---- 编辑器 / IDE ----
 .vscode/
