@@ -44,6 +44,7 @@
 
     function addFiles(files) {
       var notes = [];
+      var accepted = []; // 本次真正收下的文件名，供页面按需自动填充（不合规的不算）
       Array.prototype.forEach.call(files, function (f) {
         var ext = extOf(f.name);
         if (ALLOWED.indexOf(ext) < 0) {
@@ -70,9 +71,21 @@
           return;
         }
         picked.push(f);
+        accepted.push(f.name);
       });
 
       render(notes);
+      // 只通知「真正收下」的文件名：页面可选择据此自动填标题/摘要（如事件登记页）
+      if (accepted.length && typeof document !== "undefined" && document.dispatchEvent) {
+        var ev;
+        try {
+          ev = new CustomEvent("filesaccepted", { detail: { names: accepted.slice() } });
+        } catch (e) {
+          ev = document.createEvent("CustomEvent");
+          ev.initCustomEvent("filesaccepted", false, false, { names: accepted.slice() });
+        }
+        document.dispatchEvent(ev);
+      }
     }
 
     function render(notes) {

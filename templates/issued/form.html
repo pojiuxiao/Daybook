@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑发文' if row else '新增发文' }} · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ '编辑发文' if row else '新增发文' }}</h1>
+    <div class="sub">登记科室发出的文件，指定接收科室；接收科室可在事件登记里一键导入生成事件</div>
+  </div>
+  <a class="btn" href="{{ '/issued/' ~ row.id if row else '/issued' }}">返回</a>
+</div>
+
+<form class="card" method="post" action="{{ '/issued/' ~ row.id ~ '/edit' if row else '/issued/new' }}" enctype="multipart/form-data">
+  <div class="form-grid c2">
+    <div class="field">
+      <label>发文标题 <span style="color:var(--danger)">*</span></label>
+      <input type="text" name="title" required value="{{ row.title if row else '' }}" placeholder="例如：关于开展2026年度医保基金检查的通知">
+      <div class="help" id="autofillTip" style="display:none;">已按文件名自动填入，可随时修改</div>
+    </div>
+    <div class="field">
+      <label>文号</label>
+      <input type="text" name="doc_no" value="{{ row.doc_no if row else '' }}" placeholder="例如：院发〔2026〕15号">
+    </div>
+  </div>
+
+  <div class="form-grid c2">
+    <div class="field">
+      <label>发文科室</label>
+      {% if row %}
+      <input type="text" name="issuer_dept" value="{{ row.issuer_dept }}" {{ 'readonly' if not can_issue(request.state.user) else '' }}>
+      {% else %}
+      <input type="text" name="issuer_dept" value="{{ default_issuer }}" {{ 'readonly' if default_issuer else '' }} placeholder="选填（普通用户自动取本科室）">
+      {% endif %}
+    </div>
+    <div class="field">
+      <label>发文日期</label>
+      <input type="date" name="issue_date" value="{{ row.issue_date | d if row and row.issue_date else today_str }}">
+    </div>
+  </div>
+
+  <div class="card-head" style="border-top:1px solid var(--border);padding-top:16px;">
+    <h2>发文原件 / 附件</h2>
+    <span class="hint">单个不超过 {{ max_upload_mb }}MB，一次最多 30 个；拖入文件可按文件名自动填标题</span>
+  </div>
+  {% include "_file_picker.html" %}
+
+  <div class="form-grid c3">
+    <div class="field">
+      <label>要求上报时限</label>
+      <input type="date" name="deadline" value="{{ row.deadline | d if row and row.deadline else '' }}">
+    </div>
+    <div class="field">
+      <label>密级</label>
+      <select name="secrecy">
+        {% for o in dict_options('secrecy') %}
+        <option value="{{ o.code }}" {{ 'selected' if (row and row.secrecy == o.code) or (not row and o.is_default) else '' }}>{{ o.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>紧急程度</label>
+      <select name="urgency">
+        {% for o in dict_options('urgency') %}
+        <option value="{{ o.code }}" {{ 'selected' if (row and row.urgency == o.code) or (not row and o.is_default) else '' }}>{{ o.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>重要程度</label>
+    <select name="importance">
+      {% set imp = row.importance if row else '一般' %}
+      <option value="一般" {{ 'selected' if imp == '一般' else '' }}>一般</option>
+      <option value="重要" {{ 'selected' if imp == '重要' else '' }}>重要</option>
+      <option value="紧急" {{ 'selected' if imp == '紧急' else '' }}>紧急</option>
+    </select>
+  </div>
+
+  <div class="field">
+    <label>发文要求摘要</label>
+    <textarea name="summary" placeholder="简述发文要求办什么事、达到什么标准">{{ row.summary if row else '' }}</textarea>
+  </div>
+
+  <div class="field">
+    <label>备注</label>
+    <input type="text" name="remark" value="{{ row.remark if row else '' }}" placeholder="选填">
+  </div>
+
+  <div class="field">
+    <label>接收科室 <span style="color:var(--danger)">*</span> <span class="hint">（左侧选科室点 → 加入，或双击条目穿梭；可多选）</span></label>
+    {# 复用项目现成穿梭组件：右栏 #selUsers 即 name="receive_depts" 提交字段，后端零改动 #}
+    <div class="shuttle">
+      <div class="shuttle-col">
+        <div class="shuttle-cap">待选科室</div>
+        <input type="text" id="shuttleFilter" class="shuttle-filter" placeholder="搜索科室…">
+        <select id="availUsers" multiple class="shuttle-list">
+          {% set chosen = row.receive_list if row else [] %}
+          {% for d in depts %}
+          <option value="{{ d }}" {{ 'data-preset' if d in chosen else '' }}>{{ d }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="shuttle-btns">
+        <button type="button" class="btn shuttle-mv" data-from="availUsers" data-to="selUsers" title="加入已选">→</button>
+        <button type="button" class="btn shuttle-mv" data-from="selUsers" data-to="availUsers" title="移回待选">←</button>
+      </div>
+      <div class="shuttle-col">
+        <div class="shuttle-cap">已选接收科室（<span id="selCount">0</span>）</div>
+        <select name="receive_depts" id="selUsers" multiple class="shuttle-list"></select>
+      </div>
+    </div>
+    <div class="help">这些科室的人员可在「事件登记 → 来文登记」里看到本条并发起一键导入；上方上传的附件会一并复制过去</div>
+  </div>
+
+  <div class="btn-row" style="margin-top:16px;">
+    <button class="btn primary" type="submit">{{ '保存修改' if row else '保存发文' }}</button>
+    <a class="btn" href="{{ '/issued/' ~ row.id if row else '/issued' }}">取消</a>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset_url('js/upload.js') }}"></script>
+<script src="{{ asset_url('js/shuttle.js') }}"></script>
+<script src="{{ asset_url('js/issued_autofill.js') }}"></script>
+<script>
+(function () {
+  // 拖入文件自动填标题后，短暂给出提示
+  var tip = document.getElementById('autofillTip');
+  if (tip) {
+    document.addEventListener('filesaccepted', function (ev) {
+      if (!ev.detail || !ev.detail.names || !ev.detail.names.length) return;
+      tip.style.display = '';
+      clearTimeout(tip._t);
+      tip._t = setTimeout(function () { tip.style.display = 'none'; }, 6000);
+    });
+  }
+  // 接收科室必填：右栏为空时拦下提交。
+  // 不用原生 required——shuttle.js 在 submit 时才把右栏选项置为 selected，
+  // 原生校验早于 submit 事件，会让「已穿梭但没点选」的表单误判为空。
+  var sel = document.getElementById('selUsers');
+  var form = sel ? sel.closest('form') : null;
+  if (form) {
+    form.addEventListener('submit', function (e) {
+      if (!sel.options.length) {
+        e.preventDefault();
+        alert('请至少选择一个接收科室');
+        return false;
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

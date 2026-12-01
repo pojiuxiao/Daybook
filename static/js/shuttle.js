@@ -16,8 +16,23 @@
       var from = document.getElementById(btn.getAttribute("data-from"));
       var to = document.getElementById(btn.getAttribute("data-to"));
       if (!from || !to) return;
-      Array.prototype.slice.call(from.selectedOptions).forEach(function (o) { to.appendChild(o); });
+      Array.prototype.slice.call(from.selectedOptions).forEach(function (o) {
+        o.selected = false; // 移过去后清掉选中态，避免下次误把整批移回
+        to.appendChild(o);
+      });
       updateCount();
+    });
+  });
+
+  // 双击条目直接穿梭到对面（纯增强，不影响原有按钮行为）
+  [avail, sel].forEach(function (box) {
+    box.addEventListener("dblclick", function (e) {
+      var o = e.target;
+      if (o && o.tagName === "OPTION") {
+        o.selected = false; // 同上：穿梭后清除选中态
+        (box === avail ? sel : avail).appendChild(o);
+        updateCount();
+      }
     });
   });
 

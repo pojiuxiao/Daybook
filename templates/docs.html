@@ -2,6 +2,15 @@
 {% block title %}事件登记 · {{ APP_NAME }}{% endblock %}
 
 {% block content %}
+<style>
+.add-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:40;min-width:290px;
+  background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  box-shadow:0 10px 30px rgba(0,0,0,.14);padding:6px;}
+.add-menu a{display:block;padding:10px 12px;border-radius:6px;text-decoration:none;color:var(--text);}
+.add-menu a:hover{background:var(--surface-2);}
+.add-menu b{display:block;font-size:13.5px;margin-bottom:3px;}
+.add-menu span{display:block;font-size:11.5px;color:var(--text-3);line-height:1.6;}
+</style>
 <div class="page-head">
   <div>
     <h1>事件登记</h1>
@@ -10,9 +19,19 @@
       <span class="tag teal">原件已存档 {{ archive.files }} 个 / {{ archive.size_human }}</span>
     </div>
   </div>
-  <div class="btn-row">
+  <div class="btn-row" style="position:relative;">
     <a class="btn" href="/archive">档案库查档</a>
-    <a class="btn primary" href="/docs/new">+ 新增事件</a>
+    <button class="btn primary" type="button" id="addEventBtn" aria-expanded="false">+ 新增事件 ▾</button>
+    <div class="add-menu" id="addEventMenu" style="display:none;">
+      <a href="/docs/new">
+        <b>事件登记</b>
+        <span>手工填写标题、单位、要求，适合直接收到的任务文件</span>
+      </a>
+      <a href="/docs/new/from-issued">
+        <b>来文登记</b>
+        <span>从其他科室的发文一键导入文字和附件，适合跨科室转办</span>
+      </a>
+    </div>
   </div>
 </div>
 
@@ -76,4 +95,25 @@
     </tbody>
   </table>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var btn = document.getElementById('addEventBtn');
+  var menu = document.getElementById('addEventMenu');
+  if (!btn || !menu) return;
+  btn.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var show = menu.style.display === 'none';
+    menu.style.display = show ? 'block' : 'none';
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+  });
+  document.addEventListener('click', function () {
+    menu.style.display = 'none';
+    btn.setAttribute('aria-expanded', 'false');
+  });
+  menu.addEventListener('click', function (ev) { ev.stopPropagation(); });
+})();
+</script>
 {% endblock %}

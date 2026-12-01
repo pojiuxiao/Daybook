@@ -20,7 +20,7 @@ from app.auth import AuthRedirect, COOKIE_NAME, read_session
 from app.database import SessionLocal, init_db
 from app.models import PERM_CODES, User, UserPerm, normalize_perms
 from app.routers import archive as archive_router
-from app.routers import admin, auth as auth_router, defs, docs, me as me_router, print_views, tasks
+from app.routers import admin, auth as auth_router, defs, docs, issued, me as me_router, print_views, tasks
 from app.templating import STATIC_DIR
 
 
@@ -139,6 +139,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 app.include_router(tasks.router)
 app.include_router(docs.router)
+app.include_router(issued.router)
 app.include_router(archive_router.router)
 app.include_router(defs.router)
 app.include_router(print_views.router)

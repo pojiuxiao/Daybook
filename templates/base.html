@@ -56,6 +56,28 @@
       width: 124px; height: 124px; border-radius: 6px;
       box-shadow: 0 8px 22px rgba(0, 0, 0, .2); z-index: 30;
     }
+    /* 顶部居中的「未接收来文」小消息条（2026-11-30）：只在本科室有
+       尚未一键导入的来文时出现，颜色走主题变量，四套皮肤都能看清。 */
+    .incoming-bar {
+      display: flex; align-items: center; justify-content: center;
+      gap: 10px; width: fit-content; max-width: 100%;
+      margin: -4px auto 14px; padding: 5px 15px;
+      border: 1px solid var(--warning-line); border-radius: 999px;
+      background: var(--warning-bg); color: var(--warning);
+      font-size: 12px; line-height: 1.5; text-decoration: none;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+    }
+    .incoming-bar:hover { text-decoration: none; filter: brightness(.98); }
+    .incoming-bar b { font-size: 13px; }
+    .incoming-dot {
+      width: 7px; height: 7px; flex: 0 0 7px;
+      border-radius: 50%; background: currentColor;
+    }
+    .incoming-latest {
+      max-width: 380px; overflow: hidden; white-space: nowrap;
+      text-overflow: ellipsis; color: var(--text-2);
+    }
+    .incoming-go { white-space: nowrap; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -68,7 +90,10 @@
     <div class="brand">任务管理系统<small>公文督办 · 台账打印</small></div>
     <nav class="nav">
       <a href="/" class="{{ 'active' if path == '/' else '' }}">任务台账</a>
-      <a href="/docs" class="{{ 'active' if path.startswith('/docs') else '' }}">事件登记</a>
+      <a href="/docs" class="{{ 'active' if path == '/docs' or path.startswith('/docs/') else '' }}">事件登记</a>
+      {% if can_issue(request.state.user) %}
+      <a href="/issued" class="{{ 'active' if path.startswith('/issued') else '' }}">发文登记</a>
+      {% endif %}
       <a href="/archive" class="{{ 'active' if path.startswith('/archive') else '' }}">档案库</a>
       <a href="/defs" class="{{ 'active' if path.startswith('/defs') else '' }}">周期任务定义</a>
       <a href="/print/center" class="{{ 'active' if path.startswith('/print') else '' }}">打印中心</a>
@@ -132,6 +157,16 @@
   </aside>
 
   <main class="main">
+    {% set incoming = pending_issued(request.state.user) %}
+    {% if incoming.count %}
+    <a class="incoming-bar no-print" href="/docs/new/from-issued"
+       title="点击去「来文登记」，一键导入生成事件">
+      <span class="incoming-dot"></span>
+      <span>有 <b>{{ incoming.count }}</b> 条来文未接收</span>
+      <span class="incoming-latest">最新：{{ incoming.latest }}</span>
+      <span class="incoming-go">去接收 →</span>
+    </a>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

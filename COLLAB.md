@@ -151,6 +151,27 @@
 - `reset_demo_data()` 会清空 `task_types` 并调 `ensure_task_type_defaults()` 重建；
   `wipe_business_data()` **保留**它（与科室/人员/字典同级，属配置不属台账）
 
+**发文 → 来文导入（2026-11-30，大杨指派灵北星开发）**：
+
+- 新表 `issued_docs`（发文）：`doc_no`/`title`/`issuer_dept`(发文科室)/`receive_depts`(接收科室，逗号分隔)/
+  `issue_date`/`deadline`/`secrecy`/`urgency`/`importance`/`summary`/`remark`/
+  `created_by`/`created_at`/`updated_at`/`source_doc_id`(由哪条事件导入而来，可空)。
+  附件沿用 `doc_files` 表？**不**——发文附件独立存 `data/archive/issued/<年>/issued<ID>/`，
+  用新表 `issued_files`（与 `DocFile` 同构，`issued_id` 外键），导入事件时复制文件到事件档案。
+- 新列 `departments.can_issue`（布尔，默认 0）：科室是否允许发文；由 `_ensure_columns` +
+  迁移 m_0012 幂等补列。侧栏「发文登记」菜单按当前用户科室的 `can_issue` 显示。
+- 新路由：`/issued`、`/issued/new`、`/issued/new`（POST）、`/issued/{id}`、
+  `/issued/{id}/edit`、`/issued/{id}/delete`、`/issued/{id}/files`、`/issued/{id}/files/{fid}`、
+  `/issued/{id}/files.zip`；事件登记侧新增 `/docs/new/from-issued`（来文登记导入页）。
+- 新模板 `templates/issued/*.html`、`templates/docs_from_issued.html`；
+  模板上下文：`issued.html`→`rows/kw/year/years/depts`；`issued_form.html`→`row/today_str/depts/max_upload_mb`；
+  `issued_detail.html`→`row/files/files_size/receive_list`；
+  `docs_from_issued.html`→`rows/depts/dept/selected/id/today_str`（`selected` 为选中的发文记录）。
+- 全局模板函数新增 `can_issue(user)`（读科室 can_issue，管理员全放行），供 base.html 侧栏用。
+
+> ⚠️ 术语例外：第七节「全站统一用事件、不出现来文」在本功能里**仅对来文登记入口破例**
+> （大杨 2026-11-30 明确要求「事件登记/来文登记」二选一弹窗），其余显示文案仍用「事件」。
+
 ---
 
 ## 四、申请区

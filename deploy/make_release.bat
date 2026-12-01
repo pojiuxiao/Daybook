@@ -1,7 +1,7 @@
 @echo off
 REM ============================================================
 REM  Make release package (Task Management System)
-REM  Builds a standard upgrade zip for the in-app upgrade tool.
+REM  Builds a FULL release zip (complete package) for install or in-app upgrade.
 REM
 REM  NOTE: intentionally pure ASCII, saved as GBK/ANSI, because
 REM  cmd.exe on Chinese Windows uses code page 936. Do NOT put

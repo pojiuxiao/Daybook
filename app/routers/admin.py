@@ -174,6 +174,7 @@ def dept_update(
     did: int,
     name: str = Form(""),
     sync_history: str = Form(""),
+    can_issue: str = Form(""),
     db: Session = Depends(get_db),
 ):
     dept = db.get(Department, did)
@@ -181,11 +182,16 @@ def dept_update(
         return _back(DEPT_TAB_URL, err="科室不存在。")
     try:
         synced = adm.update_dept(db, dept, name, sync_history=bool(sync_history))
-        tip = f"科室已改名为「{dept.name}」。"
+        # 发文授权（2026-11-30）：勾选=1/on 开放，未勾选=0（改名前老库默认无权限）
+        dept.can_issue = can_issue in ("1", "on", "true")
+        db.commit()
+        tip = f"科室已保存为「{dept.name}」。"
         if sync_history:
             tip += f" 同步更新了 {synced} 条历史记录。"
+        tip += f" 发文权限：{'已开放' if dept.can_issue else '未开放'}。"
         return _back(DEPT_TAB_URL, ok=tip)
     except adm.AdminError as e:
+        db.rollback()
         return _back(DEPT_TAB_URL, err=str(e))
 
 

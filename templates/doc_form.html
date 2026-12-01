@@ -15,6 +15,7 @@
     <div class="field">
       <label>事件标题 <span style="color:var(--danger)">*</span></label>
       <input type="text" name="title" required placeholder="例如：关于开展2026年度医保基金使用情况自查自纠工作的通知">
+      <div class="help" id="autofillTip" style="display:none;">已按文件名自动填入，可随时修改</div>
     </div>
     <div class="field">
       <label>文号</label>
@@ -144,4 +145,18 @@
 })();
 </script>
 <script src="{{ asset_url('js/upload.js') }}"></script>
+<script src="{{ asset_url('js/doc_autofill.js') }}"></script>
+<script>
+/* 拖入文件后短暂显示「已自动填入」提示，避免用户以为没生效。 */
+(function () {
+  var tip = document.getElementById('autofillTip');
+  if (!tip) return;
+  document.addEventListener('filesaccepted', function (ev) {
+    if (!ev.detail || !ev.detail.names || !ev.detail.names.length) return;
+    tip.style.display = '';
+    clearTimeout(tip._t);
+    tip._t = setTimeout(function () { tip.style.display = 'none'; }, 6000);
+  });
+})();
+</script>
 {% endblock %}

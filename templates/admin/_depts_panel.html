@@ -27,6 +27,7 @@
               <th style="min-width:150px;">科室名称</th>
               <th style="width:170px;">被引用情况</th>
               <th style="width:56px;">状态</th>
+              <th style="width:88px;" title="勾选后该科室人员可在侧栏看到「发文登记」并发文">发文授权</th>
               <th style="width:186px;">操作</th>
             </tr>
           </thead>
@@ -68,6 +69,14 @@
                   <span class="tag muted" style="font-size:11px;">已停用</span>
                 {% endif %}
               </td>
+              <td style="text-align:center;">
+                <label class="tag-line" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;"
+                       title="勾选后本科室人员可在侧栏看到「发文登记」入口并新建发文">
+                  <input type="checkbox" name="can_issue" value="1" form="dept-{{ r.dept.id }}"
+                         style="width:auto;" {{ 'checked' if r.dept.can_issue else '' }}>
+                  {% if r.dept.can_issue %}<span class="tag success" style="font-size:10px;">已开放</span>{% endif %}
+                </label>
+              </td>
               <td class="actions nowrap">
                 <button class="btn small" type="submit" form="dept-{{ r.dept.id }}">保存</button>
                 <form method="post" action="/admin/depts/{{ r.dept.id }}/toggle" style="display:inline;"
@@ -86,7 +95,7 @@
               </td>
             </tr>
             {% else %}
-            <tr><td colspan="5"><div class="hint" style="color:var(--text-3);font-size:12px;">还没有科室，先在右侧新增一个。</div></td></tr>
+            <tr><td colspan="6"><div class="hint" style="color:var(--text-3);font-size:12px;">还没有科室，先在右侧新增一个。</div></td></tr>
             {% endfor %}
           </tbody>
         </table>

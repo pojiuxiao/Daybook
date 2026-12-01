@@ -104,6 +104,58 @@ def nav_counts() -> dict:
         db.close()
 
 
+def can_issue(user) -> bool:
+    """当前用户所在科室是否有发文权限（2026-11-30）。
+
+    - 管理员 / 特权用户：全放行（管理方视角）。
+    - 普通用户：按 users.dept → departments.can_issue 查；用户未绑定科室或科室不存在则无权限。
+    查询失败一律返回 False（宁可少显示入口，不可越权）。
+    """
+    if not user:
+        return False
+    role = user.get("role") if isinstance(user, dict) else getattr(user, "role", "")
+    if role in ("admin", "privileged"):
+        return True
+    dept = (user.get("dept") if isinstance(user, dict) else getattr(user, "dept", "")) or ""
+    dept = str(dept).strip()
+    if not dept:
+        return False
+    from app.database import SessionLocal
+    from app.models import Department
+
+    db = SessionLocal()
+    try:
+        row = db.query(Department).filter(Department.name == dept).first()
+        return bool(row and row.can_issue and row.active)
+    except Exception:
+        return False
+    finally:
+        db.close()
+
+
+def pending_issued(user) -> dict:
+    """顶部消息条：当前用户所在科室有几条来文还没一键导入成事件。
+
+    模板全局函数，每个页面渲染时现算；查询失败一律按 0 处理，绝不让提醒条
+    把正常页面搞崩。口径与「来文登记」页面一致（app.services.issued_service）。
+    """
+    if not user:
+        return {"count": 0, "latest": ""}
+    from app.database import SessionLocal
+    from app.services.issued_service import pending_receipts
+
+    db = SessionLocal()
+    try:
+        rows = pending_receipts(db, user)
+        # 最新的排前面：日期倒序、同日按 id 倒序
+        rows.sort(key=lambda r: (r.issue_date or date.min, r.id), reverse=True)
+        return {"count": len(rows), "latest": rows[0].title if rows else ""}
+    except Exception:
+        return {"count": 0, "latest": ""}
+    finally:
+        db.close()
+
+
 def dict_options(kind: str) -> list[dict]:
     """从字典表读某类可选项（只取启用项，按 sort 排序）。
 
@@ -142,6 +194,8 @@ def dict_options(kind: str) -> list[dict]:
 
 templates.env.globals.update(
     nav_counts=nav_counts,
+    can_issue=can_issue,
+    pending_issued=pending_issued,
     dict_options=dict_options,
     asset_url=asset_url,
     APP_NAME=APP_NAME,

@@ -168,6 +168,8 @@ class Department(Base):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     # 停用：不出现在新建/交办的下拉框里，但历史任务照常显示（科室撤并时用）
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 发文权限（2026-11-30）：只有授权的科室才有「发文登记」菜单、才能发文
+    can_issue: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Staff(Base):
@@ -420,6 +422,121 @@ class DocFile(Base):
     @property
     def kind_label(self) -> str:
         """文件类型标签：PDF / 图片 / Excel ..."""
+        e = self.ext.lower()
+        if e == ".pdf":
+            return "PDF"
+        if e in (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic"):
+            return "图片"
+        if e in (".doc", ".docx", ".wps", ".rtf"):
+            return "Word"
+        if e in (".xls", ".xlsx", ".et", ".csv", ".tsv"):
+            return "表格"
+        if e in (".ppt", ".pptx", ".dps"):
+            return "演示"
+        if e in (".zip", ".rar", ".7z"):
+            return "压缩包"
+        if e == ".ofd":
+            return "OFD"
+        return "文档"
+
+
+# ---------------------------------------------------------------- 发文（2026-11-30）
+
+
+class IssuedDoc(Base):
+    """科室发出的文件（发文登记）。
+
+    与事件（IncomingDoc）分开存：本科室发文 → 其他科室在「来文登记」里看到 →
+    一键导入时复制文字字段 + 附件，生成一条新的 IncomingDoc。
+    """
+
+    __tablename__ = "issued_docs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_no: Mapped[str] = mapped_column(String(80), default="")  # 文号
+    title: Mapped[str] = mapped_column(String(300))
+    issuer_dept: Mapped[str] = mapped_column(String(60), default="")  # 发文科室
+    receive_depts: Mapped[str] = mapped_column(String(500), default="")  # 接收科室（逗号分隔）
+    # 已接收（一键导入生成事件）的科室（逗号分隔，2026-11-30）：顶栏「未接收来文」按此判定
+    received_depts: Mapped[str] = mapped_column(String(500), default="")
+    issue_date: Mapped[Optional[date]] = mapped_column(Date)  # 发文日期
+    deadline: Mapped[Optional[date]] = mapped_column(Date)  # 要求上报时限
+    secrecy: Mapped[str] = mapped_column(String(20), default="内部")
+    urgency: Mapped[str] = mapped_column(String(20), default="普通")
+    importance: Mapped[str] = mapped_column(String(20), default="一般")
+    summary: Mapped[str] = mapped_column(Text, default="")  # 发文要求摘要
+    remark: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
+    # 由哪条事件导入而来（可选，便于追溯）
+    source_doc_id: Mapped[Optional[int]] = mapped_column(Integer)
+
+    files: Mapped[list["IssuedFile"]] = relationship(
+        back_populates="issued", cascade="all, delete-orphan", order_by="IssuedFile.id"
+    )
+
+    @property
+    def receive_list(self) -> list[str]:
+        return [d.strip() for d in (self.receive_depts or "").split(",") if d.strip()]
+
+    @property
+    def received_list(self) -> list[str]:
+        """已经一键导入过的接收科室；与 receive_list 同为逗号分隔字符串。"""
+        return [d.strip() for d in (self.received_depts or "").split(",") if d.strip()]
+
+    @property
+    def file_count(self) -> int:
+        return len(self.files)
+
+    @property
+    def files_size(self) -> int:
+        return sum(f.size or 0 for f in self.files)
+
+    @property
+    def originals(self) -> list["IssuedFile"]:
+        return [f for f in self.files if f.category == "original"]
+
+    @property
+    def importance_tone(self) -> str:
+        return IMPORTANCE_TONE.get(self.importance or "", "")
+
+
+class IssuedFile(Base):
+    """发文原件 / 附件：落盘在 data/archive/issued/<年>/issued<ID>/ 下，库里存相对路径。"""
+
+    __tablename__ = "issued_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issued_id: Mapped[int] = mapped_column(ForeignKey("issued_docs.id"))
+    name: Mapped[str] = mapped_column(String(300))
+    stored_path: Mapped[str] = mapped_column(String(400), default="")
+    ext: Mapped[str] = mapped_column(String(20), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    category: Mapped[str] = mapped_column(String(20), default="original")
+    content_type: Mapped[str] = mapped_column(String(120), default="")
+    checksum: Mapped[str] = mapped_column(String(40), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+    uploader: Mapped[str] = mapped_column(String(40), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    issued: Mapped["IssuedDoc"] = relationship(back_populates="files")
+
+    @property
+    def category_label(self) -> str:
+        return FILE_CATEGORY_LABELS.get(self.category, self.category)
+
+    @property
+    def size_human(self) -> str:
+        n = float(self.size or 0)
+        for unit in ("B", "KB", "MB", "GB"):
+            if n < 1024 or unit == "GB":
+                return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+            n /= 1024
+        return f"{n:.1f} GB"
+
+    @property
+    def kind_label(self) -> str:
         e = self.ext.lower()
         if e == ".pdf":
             return "PDF"

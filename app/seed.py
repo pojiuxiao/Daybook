@@ -352,8 +352,8 @@ def run(reset: bool = False) -> None:
         _settings(db)
         db.commit()
 
-            created = svc.materialize_due_tasks(db)
-            print(f"已按周期定义生成 {len(created)} 条周期任务实例")
+        created = svc.materialize_due_tasks(db)
+        print(f"已按周期定义生成 {len(created)} 条周期任务实例")
 
         print(
             "当前数据量：事件 %d 条，任务 %d 条，周期定义 %d 条"

@@ -1,14 +1,14 @@
-0.12.0
+0.13.0
 # 更新说明（给用系统的人看）
-- 新增「补录」标记：办结日期早于今天（事后补登）的已办结/已归档任务，在台账列表、详情标题、打印详情单自动显示「补录」标签；当天办结不误标。
-- 打印中心汇总页改造：左侧科室列表可展开看人员；科室与人员支持复选框多选（含全选/清空），右侧明细按并集联动；新增「打印已选择」按钮，只打印勾选的科室/人员并在页眉标注，Excel 导出同样按勾选过滤；返回时勾选状态保留。
-- 精简打印入口：移除「个人报表」模块（与「按科室/个人汇总」重复），汇总页的分组统计、多选、打印已选择、Excel 导出全部保留。
+- 新增「发文 / 来文」闭环：有发文授权的科室可登记发文、上传附件、指定接收科室；收件科室在「新增事件」里选「来文登记」，一键把发文导入成事件并复制附件，免去重复录入。
+- 顶部新增「未接收来文」提醒：发给自己科室、但还没导入的发文会在页面顶端提示，点一下直达来文登记；导入后自动消失。多人多科室互不干扰。
+- 发文表单升级：接收科室改为左右穿梭栏选择（支持搜索、双击、按钮），拖入文件可按文件名自动填标题；编辑/保存已修复不再报 500。
+- 新增 Linux 部署支持：提供 Linux 全量包 + 一键安装脚本 + systemd 自启，已在麒麟 V10 内网服务器真机跑通；中文傻瓜手册与实战案例一并附上。
+- 全量包命名改为 `_FULL_`（如 `任务管理系统_v0.13.0_FULL_xxx.zip`），跟增量「升级包」区分开。
 
 # 技术变更（给维护者看）
-- 本版无新迁移（仍 11 个）；「补录」为 Task.is_backfill 动态属性，判定 = 状态 done/archived 且 finish_date < 今天，不改数据。
-- app/routers/print_views.py：汇总页支持 depts/owners 勾选参数、打印稿与 Excel 按勾选过滤；删除个人报表 3 路由及私有函数。
-- templates/print/center.html / summary.html：左侧科室折叠 + 科室/人员多选 + 打印已选择；删除 person / person_sheet / person_merge 三个模板。
-- static/css/app.css：配套布局与多选样式。
-- 打包脚本 deploy/make_release.py 与 make_update_pkg.py：新增测试截图/产物排除规则（`_shots` / `_flow_out` / `wb_login_` 目录名），升级包不再夹带 tests/review 下的大体积截图与演示数据。
-- tests/review/ 新增 test_backfill_tag / test_pick_print，清理个人报表相关测试。
-- _VERSION.txt / app/__init__.py 版本号 0.11.0 → 0.12.0
+- 新增 2 个迁移（共 14 个）：m_0012 建 issued_docs / issued_files 并给 departments 加 can_issue 列；m_0013 给 issued_docs 加 received_depts 列（按科室记回执，多科室互不影响）。老库升级零风险，只加表加列。
+- 新文件：app/routers/issued.py、app/services/issued_service.py、templates/issued/*、templates/docs_from_issued.html、static/js/issued_autofill.js；修 app/routers/issued.py 的 `_username()` 兼容 dict/ORM，解决编辑/删除发文 500。
+- 双平台（一份源码两套脚本）：Windows 走 make_release.py、Linux 走 make_release_linux.py，共用 _VERSION.txt 版本号；deploy/linux/ 6 个 sh（ASCII+LF+0755）；修 app/seed.py Python 3.14 缩进错误。
+- 全量包命名：make_release.py → `任务管理系统_v版本_FULL_时间戳.zip`；make_release_linux.py → `任务管理系统_v版本_Linux_FULL_时间戳.zip`；"升级包/更新包"专指 make_update_pkg 增量包。
+- 版本号 0.12.0 → 0.13.0（_VERSION.txt 与 app/__init__.py 同步）；已 commit + tag v0.13.0。

@@ -43,7 +43,11 @@ def _ensure_columns() -> None:
     只做"加列"，永不删列改类型，所以对老数据零风险。
     """
     wanted = {
-        "departments": {"active": "BOOLEAN NOT NULL DEFAULT 1"},
+        # 发文权限（2026-11-30）：默认关闭，后台科室管理里勾选才开放
+        "departments": {"active": "BOOLEAN NOT NULL DEFAULT 1",
+                        "can_issue": "BOOLEAN NOT NULL DEFAULT 0"},
+        # 来文接收回执（2026-11-30）：已一键导入过的接收科室，默认空 = 都还没接收
+        "issued_docs": {"received_depts": "VARCHAR(500) NOT NULL DEFAULT ''"},
         "staffs": {"active": "BOOLEAN NOT NULL DEFAULT 1"},
         # 任务类型（v0.6.0）：任务挂类型、阶段带承办科室
         "tasks": {"type_id": "INTEGER"},

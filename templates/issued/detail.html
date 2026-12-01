@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ row.title }} · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="{{ row.importance_tone }}">{{ row.title }}</h1>
+    <div class="sub">
+      文号 {{ row.doc_no or '—' }}　·　发文科室 <b>{{ row.issuer_dept }}</b>　·　{{ row.issue_date | d }}
+    </div>
+  </div>
+  <div class="btn-row">
+    {% if can_edit %}<a class="btn" href="/issued/{{ row.id }}/edit">编辑</a>{% endif %}
+    {% if files %}<a class="btn" href="/issued/{{ row.id }}/files.zip">打包下载</a>{% endif %}
+    <a class="btn" href="/issued">返回列表</a>
+    {% if can_edit %}
+    <form method="post" action="/issued/{{ row.id }}/delete" style="display:inline;"
+          onsubmit="return confirm('确认删除发文「{{ row.title }}」？附件也会一并删除，不可恢复。');">
+      <button class="btn danger" type="submit">删除</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+{% if ok %}<div class="flash ok">{{ ok }}</div>{% endif %}
+
+<div class="card">
+  <div class="card-head"><h2>发文信息</h2></div>
+  <table class="grid detail-table">
+    <tbody>
+      <tr><th style="width:130px;">标题</th><td>{{ row.title }}</td></tr>
+      <tr><th>文号</th><td>{{ row.doc_no or '—' }}</td></tr>
+      <tr><th>发文科室</th><td>{{ row.issuer_dept }}</td></tr>
+      <tr><th>接收科室</th><td>{{ receive_list | join('、') }}</td></tr>
+      <tr><th>发文日期</th><td>{{ row.issue_date | d }}</td></tr>
+      <tr><th>要求时限</th><td>{{ row.deadline | d }}</td></tr>
+      <tr><th>密级 / 紧急 / 重要</th><td>{{ row.secrecy }} / {{ row.urgency }} / {{ row.importance }}</td></tr>
+      <tr><th>发文要求摘要</th><td style="white-space:pre-wrap;">{{ row.summary or '—' }}</td></tr>
+      {% if row.remark %}<tr><th>备注</th><td>{{ row.remark }}</td></tr>{% endif %}
+      <tr><th>登记人</th><td>{{ row.created_by or '—' }}　{{ row.created_at | dt }}</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card" style="margin-top:16px;">
+  <div class="card-head"><h2>原件 / 附件（{{ files | length }} 个，{{ files_size_human }}）</h2></div>
+  <table class="grid">
+    <thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>上传者</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for f in files %}
+      <tr>
+        <td>{{ f.name }}</td>
+        <td class="nowrap"><span class="tag">{{ f.kind_label }}</span> {{ f.category_label }}</td>
+        <td class="nowrap">{{ f.size_human }}</td>
+        <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ f.uploader or '—' }}</td>
+        <td class="actions">
+          <a href="/issued/{{ row.id }}/files/{{ f.id }}?mode=inline" target="_blank">预览</a>
+          <a href="/issued/{{ row.id }}/files/{{ f.id }}">下载</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="empty">还没有上传附件。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card" style="margin-top:16px;background:var(--surface-2);">
+  <div style="font-size:12px;color:var(--text-2);line-height:1.9;">
+    <b>接收科室怎么导入？</b><br>
+    请接收科室的人员打开「事件登记」→ 点「新增事件」→ 选「来文登记」→ 找到本条发文 → 点「一键导入」，
+    标题、文号、时限、摘要和全部附件会自动带入新事件，确认后保存即可拆解任务。
+  </div>
+</div>
+{% endblock %}

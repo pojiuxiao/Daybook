@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""打标准升级包：把项目代码打成一个能直接传给后台「代码升级」的 zip。
+"""打全量包（FULL）：把项目完整代码打成一个能通过后台「代码升级」安装的 zip。
 
 ## 为什么要有这个脚本
 
@@ -343,9 +343,10 @@ def build_release(
         raise SystemExit2("没有找到任何要打包的文件，确认在项目根目录下运行。")
 
     # 包名带版本号和时间戳，方便排序，也一眼知道是哪一版
+    # 全量包统一用 FULL 标识，不再叫"升级包"（"升级/更新包"专指 make_update_pkg 的增量包）
     ts = datetime.now().strftime("%Y%m%d_%H%M")
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"任务管理系统_v{version}_升级包_{ts}.zip"
+    target = out_dir / f"任务管理系统_v{version}_FULL_{ts}.zip"
 
     total = sum(fp.stat().st_size for fp, _ in files if fp.is_file())
 
@@ -373,7 +374,7 @@ def build_release(
             # 人读的使用说明。放在包里，同事拿到 zip 不用问人就知道怎么用。
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             note_lines = [
-                "任务管理系统 —— 代码升级包",
+                "任务管理系统 —— 全量包（FULL，完整代码包）",
                 f"版本：{version}" + (f"（git {git_rev}）" if git_rev else ""),
                 f"打包时间：{now}",
                 f"文件数：{len(files)}",
@@ -479,13 +480,13 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     print("=" * 60)
-    print(f"  升级包已打好：v{result['version']}")
+    print(f"  全量包（FULL）已打好：v{result['version']}")
     print(f"  文件      ：{result['files']} 个（原始 {human(result['raw_bytes'])}）")
     print(f"  压缩后    ：{result['size_human']}")
     print(f"  位置      ：{result['target']}")
     print("=" * 60)
-    print("  下一步：把这个 zip 传到服务器，后台 → 系统运维 → 代码升级 → 上传并检查")
-    print("  注意：升级包不含 data\\ 台账数据；执行后必须手工重启服务。")
+    print("  下一步：首次安装可解压即用；升级则把这个 zip 传到服务器，后台 → 系统运维 → 代码升级 → 上传并检查")
+    print("  注意：全量包不含 data\\ 台账数据；升级执行后必须手工重启服务。")
     return EXIT_OK
 
 

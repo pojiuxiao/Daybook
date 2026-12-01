@@ -11,6 +11,9 @@
 # ---- bat 必须是 CRLF ----
 *.bat text eol=crlf
 
+# ---- sh 必须是 LF（CRLF 会让 shebang 失效，Linux 脚本直接跑不起来）----
+*.sh  text eol=lf
+
 # ---- 其余文本统一 CRLF（Windows 环境开发，避免每次检出都产生全文件 diff）----
 *.py    text eol=crlf
 *.html  text eol=crlf

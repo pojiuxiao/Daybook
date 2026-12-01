@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.services import admin_service as adm
 from app.services import archive
+from app.services import issued_service as isvc
 from app.services import oplog
 from app.services import task_service as svc
 from app.services import validators as val
@@ -241,6 +242,134 @@ async def doc_create(
             params = "?" + "&".join(bits)
 
     return RedirectResponse(f"/docs/{doc.id}{params}", status_code=303)
+
+
+# ---------------------------------------------------------------- 来文登记（从发文一键导入）
+
+
+@router.get("/new/from-issued")
+def doc_new_from_issued(
+    request: Request,
+    db: Session = Depends(get_db),
+    dept: str = "",
+    issued_id: int = 0,
+):
+    """来文登记选择页：默认当前用户科室，可切换；选中一条发文后右侧预填事件表单。"""
+    user = request.state.user or {}
+    all_depts = [
+        d.name for d in db.query(Department).filter_by(active=True).order_by(Department.sort).all()
+    ]
+    my_dept = isvc.user_dept(user)
+    # 普通用户锁定本科室，管理员可切换到任意科室查看其来文
+    view_dept = dept.strip() if isvc.is_manager(user) and dept.strip() else my_dept
+    rows = isvc.visible_issued(db, user)
+    if view_dept and isvc.is_manager(user):
+        rows = [r for r in rows if view_dept in r.receive_list]
+
+    selected = next((r for r in rows if r.id == issued_id), None) if issued_id else None
+    # 预填值：选中发文则带入，否则留空
+    prefill = {
+        "title": selected.title if selected else "",
+        "doc_no": selected.doc_no if selected else "",
+        "source_org": selected.issuer_dept if selected else "",
+        "deadline": selected.deadline.isoformat() if selected and selected.deadline else "",
+        "secrecy": selected.secrecy if selected else "内部",
+        "urgency": selected.urgency if selected else "普通",
+        "importance": selected.importance if selected else "一般",
+        "summary": selected.summary if selected else "",
+        "file_count": selected.file_count if selected else 0,
+    }
+    return templates.TemplateResponse(request, "docs_from_issued.html", {
+        "rows": rows,
+        "depts": all_depts,
+        "view_dept": view_dept,
+        "selected": selected,
+        "prefill": prefill,
+        "today_str": date.today().isoformat(),
+        "users": [
+            {"username": u.username, "name": u.staff_name}
+            for u in db.query(User).filter_by(active=True).order_by(User.username).all()
+        ],
+        "err": request.query_params.get("err", ""),
+    })
+
+
+@router.post("/new/from-issued")
+async def doc_create_from_issued(
+    request: Request,
+    issued_id: int = Form(0),
+    title: str = Form(""),
+    doc_no: str = Form(""),
+    source_org: str = Form(""),
+    received_date: str = Form(""),
+    deadline: str = Form(""),
+    secrecy: str = Form("内部"),
+    urgency: str = Form("普通"),
+    importance: str = Form("一般"),
+    supervisor: str = Form(""),
+    summary: str = Form(""),
+    remark: str = Form(""),
+    is_private: str = Form(""),
+    allowed_viewers: list[str] = Form([]),
+    receive_dept: str = Form(""),  # 管理员切换科室查看来文时，回执记到该科室
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """一键导入：把选中的发文转成一条事件，并复制全部附件到事件档案。"""
+    from app.models import IssuedDoc
+
+    user_dict = request.state.user or {}
+    row = db.get(IssuedDoc, issued_id)
+    if not row:
+        return RedirectResponse("/docs/new/from-issued?err=" + quote("发文不存在。"), status_code=303)
+    # 权限：接收科室必须含当前用户科室（管理员放行）
+    if not isvc.is_manager(user_dict):
+        dept = isvc.user_dept(user_dict)
+        if dept not in row.receive_list:
+            return RedirectResponse(
+                "/docs/new/from-issued?err=" + quote("该发文未发送给您所在科室，无法导入。"),
+                status_code=303,
+            )
+    if not (title or "").strip():
+        return RedirectResponse("/docs/new/from-issued?err=" + quote("事件标题不能为空。"), status_code=303)
+
+    allowed = ",".join(u.strip() for u in allowed_viewers if u and u.strip())
+    doc = IncomingDoc(
+        title=title.strip(),
+        doc_no=(doc_no or "").strip(),
+        source_org=(source_org or "").strip() or row.issuer_dept,
+        received_date=_as_date(received_date) or date.today(),
+        deadline=_as_date(deadline),
+        secrecy=(secrecy or "").strip() or "内部",
+        urgency=(urgency or "").strip() or "普通",
+        importance=(importance or "").strip() if importance in IMPORTANCE_LEVELS else "一般",
+        supervisor=(supervisor or "").strip(),
+        summary=(summary or "").strip(),
+        remark=((remark or "").strip() + f"〔自发文「{row.title}」导入〕").strip(),
+        created_by=user.username if user else "",
+        is_private=(is_private == "1" or is_private == "on"),
+        allowed_viewers=allowed,
+    )
+    db.add(doc)
+    db.flush()
+
+    copied = isvc.copy_files_to_doc(db, row, doc, uploader=user.username if user else "")
+    # 接收回执：按科室记，谁导入的都算本科室已接收；管理员切换科室时按所选科室记
+    receipt_dept = (
+        (receive_dept or "").strip()
+        if isvc.is_manager(user_dict) and (receive_dept or "").strip()
+        else isvc.user_dept(user_dict)
+    )
+    isvc.mark_received(row, receipt_dept)
+    oplog.log(db, entity="doc", entity_id=doc.id, entity_label=doc.title,
+              action="create", summary=f"从来文「{row.title}」导入生成事件「{doc.title}」",
+              detail=f"复制附件 {copied} 个", operator=user.username if user else "")
+    db.commit()
+    db.refresh(doc)
+    archive.write_doc_index(db, doc)
+    return RedirectResponse(
+        f"/docs/{doc.id}?ok=" + quote(f"已从发文导入，复制附件 {copied} 个。"), status_code=303
+    )
 
 
 @router.get("/{doc_id}")

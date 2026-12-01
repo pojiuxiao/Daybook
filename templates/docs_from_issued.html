@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}来文登记 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>来文登记</h1>
+    <div class="sub">选择一条发给本科室的发文，一键导入标题、文号、时限、摘要和全部附件，生成事件后再拆解任务</div>
+  </div>
+  <a class="btn" href="/docs">返回事件列表</a>
+</div>
+
+{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+
+<div class="two-col" style="align-items:flex-start;">
+  <!-- 左：来文列表 -->
+  <div class="col-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>可导入的发文</h2>
+        <span class="hint">共 {{ rows | length }} 条</span>
+      </div>
+
+      {% if can_issue(request.state.user) and depts %}
+      <form class="filter-bar" method="get" action="/docs/new/from-issued" style="margin-bottom:0;">
+        <select name="dept" onchange="this.form.submit()">
+          {% for d in depts %}
+          <option value="{{ d }}" {{ 'selected' if d == view_dept else '' }}>{{ d }} 的来文</option>
+          {% endfor %}
+        </select>
+        {% if selected %}<input type="hidden" name="issued_id" value="{{ selected.id }}">{% endif %}
+        <noscript><button class="btn" type="submit">切换</button></noscript>
+      </form>
+      {% endif %}
+
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid">
+          <thead><tr><th>标题 / 文号</th><th>发文科室</th><th>时限</th><th>附件</th><th></th></tr></thead>
+          <tbody>
+            {% for r in rows %}
+            <tr {% if selected and selected.id == r.id %}style="background:var(--info-bg);"{% endif %}>
+              <td class="title-cell">
+                <a href="/docs/new/from-issued?{% if view_dept %}dept={{ view_dept }}&{% endif %}issued_id={{ r.id }}">{{ r.title }}</a>
+                {% if view_dept %}<span class="tag {{ 'success' if view_dept in r.received_list else 'warning' }}">{{ '已接收' if view_dept in r.received_list else '未接收' }}</span>{% endif %}
+                <div style="font-size:11.5px;color:var(--text-3);">{{ r.doc_no or '—' }}　{{ r.issue_date | d }}</div>
+              </td>
+              <td class="nowrap">{{ r.issuer_dept }}</td>
+              <td class="nowrap">{{ r.deadline | d }}</td>
+              <td class="nowrap">{% if r.file_count %}<span class="tag teal">{{ r.file_count }} 个</span>{% endif %}</td>
+              <td class="nowrap">
+                {% if selected and selected.id == r.id %}
+                <span class="tag success">已选</span>
+                {% else %}
+                <a href="/docs/new/from-issued?{% if view_dept %}dept={{ view_dept }}&{% endif %}issued_id={{ r.id }}">选择导入</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="empty">
+              没有可导入的发文。<br>
+              {% if can_issue(request.state.user) %}接收科室需在「发文登记」里把文件发给本科室。{% endif %}
+            </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右：预填事件表单 -->
+  <div class="col-side" style="min-width:420px;">
+    <div class="card">
+      <div class="card-head">
+        <h2>{{ '确认导入：' ~ selected.title if selected else '先选一条发文' }}</h2>
+      </div>
+      {% if selected %}
+      <div class="hint" style="font-size:11.5px;color:var(--text-2);line-height:1.8;margin-bottom:12px;">
+        以下信息已从发文带入，可修改后再保存。附件 <b>{{ prefill.file_count }}</b> 个会一并复制到新事件的档案里。
+      </div>
+      <form method="post" action="/docs/new/from-issued">
+        <input type="hidden" name="issued_id" value="{{ selected.id }}">
+        {% if view_dept %}<input type="hidden" name="receive_dept" value="{{ view_dept }}">{% endif %}
+        <div class="field">
+          <label>事件标题 <span style="color:var(--danger)">*</span></label>
+          <input type="text" name="title" required value="{{ prefill.title }}">
+        </div>
+        <div class="form-grid c2" style="margin-top:10px;">
+          <div class="field">
+            <label>文号</label>
+            <input type="text" name="doc_no" value="{{ prefill.doc_no }}">
+          </div>
+          <div class="field">
+            <label>事件单位</label>
+            <input type="text" name="source_org" value="{{ prefill.source_org }}">
+          </div>
+        </div>
+        <div class="form-grid c2" style="margin-top:10px;">
+          <div class="field">
+            <label>收文日期</label>
+            <input type="date" name="received_date" value="{{ today_str }}">
+          </div>
+          <div class="field">
+            <label>要求上报时限</label>
+            <input type="date" name="deadline" value="{{ prefill.deadline }}">
+          </div>
+        </div>
+        <div class="form-grid c3" style="margin-top:10px;">
+          <div class="field">
+            <label>密级</label>
+            <select name="secrecy">
+              {% for o in dict_options('secrecy') %}
+              <option value="{{ o.code }}" {{ 'selected' if o.code == prefill.secrecy else '' }}>{{ o.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>紧急程度</label>
+            <select name="urgency">
+              {% for o in dict_options('urgency') %}
+              <option value="{{ o.code }}" {{ 'selected' if o.code == prefill.urgency else '' }}>{{ o.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label>重要程度</label>
+            <select name="importance">
+              <option value="一般" {{ 'selected' if prefill.importance == '一般' else '' }}>一般</option>
+              <option value="重要" {{ 'selected' if prefill.importance == '重要' else '' }}>重要</option>
+              <option value="紧急" {{ 'selected' if prefill.importance == '紧急' else '' }}>紧急</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>督办层级 / 督办人</label>
+          <input type="text" name="supervisor" placeholder="选填">
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>事件要求摘要</label>
+          <textarea name="summary">{{ prefill.summary }}</textarea>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>备注</label>
+          <input type="text" name="remark" placeholder="选填">
+        </div>
+        <div class="btn-row" style="margin-top:16px;">
+          <button class="btn primary" type="submit">一键导入并去拆解</button>
+          <a class="btn" href="/docs/new/from-issued{% if view_dept %}?dept={{ view_dept }}{% endif %}">取消</a>
+        </div>
+      </form>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;line-height:1.9;">
+        先在左边点一条发文的「选择导入」。<br>
+        导入会自动带入文字字段，并把发文附件复制到新事件——不用重复上传。
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

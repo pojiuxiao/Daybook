@@ -58,6 +58,18 @@ def _fix_console() -> None:
 # ---------------------------------------------------------------- 各步骤
 
 
+def venv_python() -> Path:
+    """返回 venv 里的 python 可执行路径，兼容 Windows 与 Linux 布局。
+
+    Windows: .venv/Scripts/python.exe
+    Linux/Mac: .venv/bin/python
+    """
+    win = VENV_DIR / "Scripts" / "python.exe"
+    if win.exists():
+        return win
+    return VENV_DIR / "bin" / "python"
+
+
 def step_venv(py: str, skip: bool) -> str:
     """建虚拟环境，返回该环境里的 python 可执行路径。"""
     head("1/6", "准备虚拟环境")
@@ -65,9 +77,9 @@ def step_venv(py: str, skip: bool) -> str:
         say(f"  已跳过（使用当前解释器）：{py}")
         return py
 
-    if VENV_DIR.exists() and (VENV_DIR / "Scripts" / "python.exe").exists():
+    if VENV_DIR.exists() and venv_python().exists():
         say(f"  虚拟环境已存在，复用：{VENV_DIR}")
-        return str(VENV_DIR / "Scripts" / "python.exe")
+        return str(venv_python())
 
     say(f"  创建虚拟环境：{VENV_DIR}")
     r = subprocess.run([py, "-m", "venv", str(VENV_DIR)], timeout=300, **_SUBPROC)
@@ -76,7 +88,7 @@ def step_venv(py: str, skip: bool) -> str:
         say("  提示：确认 Python 安装时包含 venv 组件（见 DEPENDENCIES.md）")
         raise SystemExit(1)
 
-    vpy = VENV_DIR / "Scripts" / "python.exe"
+    vpy = venv_python()
     if not vpy.exists():
         say(f"  [失败] 虚拟环境创建后找不到 {vpy}")
         raise SystemExit(1)
@@ -246,7 +258,11 @@ def main() -> int:
     say("=" * 62)
     say()
     say("  下一步：")
-    say("    1. 启动服务：双击 run.bat（或执行 deploy\\install_service.bat 注册开机自启）")
+    if sys.platform == "win32":
+        say("    1. 启动服务：双击 run.bat（或执行 deploy\\install_service.bat 注册开机自启）")
+    else:
+        say("    1. 启动服务：./deploy/linux/run.sh")
+        say("       （开机自启：sudo ./deploy/linux/install_service.sh）")
     say("    2. 浏览器访问：http://<服务器IP>:%s" % args.port)
     say("    3. 用初始账号登录：admin / admin123")
     say("    4. 【重要】登录后立刻到后台改掉初始密码！")

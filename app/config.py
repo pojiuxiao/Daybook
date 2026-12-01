@@ -17,6 +17,8 @@ ARCHIVE_DIR = DATA_DIR / "archive"
 DOC_ARCHIVE_SUBDIR = "docs"
 # 任务佐证在存档根下的子目录：archive/tasks/task12/xxx.pdf
 TASK_ARCHIVE_SUBDIR = "tasks"
+# 发文原件在存档根下的子目录：archive/issued/2026/issued12/xxx.pdf（2026-11-30）
+ISSUED_ARCHIVE_SUBDIR = "issued"
 
 # 单个文件大小上限（MB）。公文扫描件一般几 MB，留足余量。
 MAX_UPLOAD_MB = 100
