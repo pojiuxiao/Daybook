@@ -249,6 +249,7 @@ async def friendly_validation_error(request: Request, exc: RequestValidationErro
 
 ## 六、新会话开工检查单
 
+0. **涉及"加模块 / 开分支 / 分产品线"的活，先读 `docs/分支与模块管理规范.md`**（2026-12-04 大杨拍板：一条 main 主干 + 短期 feature 分支 + 模块开关，不开长期产品线分支）。
 1. 读 `COLLAB.md`（本文件）与 `collab/CHANGELOG.md` 最新几行
 2. 确认自己要改的文件是不是自己的领地
 3. 不是自己的 → 在「申请区」提申请，别直接改
