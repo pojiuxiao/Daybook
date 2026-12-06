@@ -48,6 +48,7 @@ from app.models import (
     User,
 )
 from app.services.archive import human_size
+from app.services.version_service import current_version, is_valid_version
 
 # ---------------------------------------------------------------- 常量
 
@@ -55,13 +56,23 @@ BACKUP_DIR = DATA_DIR / "backups"
 # 自动保留最近多少份备份（多了自动删最旧的）
 BACKUP_KEEP = 10
 # 备份文件名白名单：严格校验，防止 ../../ 之类穿越出去
-# 允许 backup_20261014_093000.zip 与同名秒内的 backup_20261014_093000_2.zip
-BACKUP_NAME_RE = re.compile(r"^backup_\d{8}_\d{6}(_\d{1,3})?\.zip$")
+# 允许三种写法（2026-12-06 起文件名带备份时的版本号）：
+#   backup_20261014_093000.zip                       ← 老格式，历史备份仍可下载/删除
+#   backup_20261014_093000_v0.13.0.zip               ← 新格式
+#   backup_20261014_093000_v0.13.0_2.zip             ← 同一秒重名加序号
+# 版本段只放行字母/数字/点/横线，不含斜杠，穿越不出去。
+BACKUP_NAME_RE = re.compile(r"^backup_\d{8}_\d{6}(_v[0-9A-Za-z.\-]+)?(_\d{1,3})?\.zip$")
 
 # 字典出厂默认值（仅当该分类一条都没有时写入，绝不覆盖管理员改过的）
 DICT_DEFAULTS: dict[str, list[tuple[str, bool]]] = {
     "secrecy": [("公开", False), ("内部", True), ("秘密", False), ("机密", False)],
     "urgency": [("普通", True), ("加急", False), ("特急", False)],
+    # 资产分类（2026-12-04）：信息科常见设备类型，后台可自行增删
+    "asset_category": [
+        ("台式计算机", True), ("笔记本电脑", False), ("打印机", False),
+        ("服务器", False), ("网络设备", False), ("办公家具", False),
+        ("影像设备", False), ("其他设备", False),
+    ],
 }
 
 # 任务类型出厂默认值（仅当类型表一条都没有时写入，绝不覆盖管理员改过的）
@@ -1182,11 +1193,15 @@ def create_backup(note: str = "") -> dict:
     """
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 文件名带上「备份时的版本号」，升级后翻备份目录能一眼看出这份是哪版的数据。
+    # 版本号读不出来（_VERSION.txt 缺失/损坏）就不加这一段，退回老格式。
+    ver = current_version()
+    tag = f"_v{ver}" if is_valid_version(ver) else ""
     # 同一秒内连续点两次备份会撞名 → 加后缀，绝不静默覆盖已有备份
-    name = f"backup_{ts}.zip"
+    name = f"backup_{ts}{tag}.zip"
     seq = 2
     while (BACKUP_DIR / name).exists():
-        name = f"backup_{ts}_{seq}.zip"
+        name = f"backup_{ts}{tag}_{seq}.zip"
         seq += 1
     target = BACKUP_DIR / name
     snapshot = BACKUP_DIR / f".snapshot_{ts}_{seq}.db"
@@ -1229,6 +1244,7 @@ def create_backup(note: str = "") -> dict:
                     [
                         "任务管理系统 —— 数据备份包",
                         f"备份时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+                        f"系统版本：{ver if is_valid_version(ver) else '未识别（_VERSION.txt 缺失或损坏）'}",
                         f"事件：{doc_count} 条　　任务：{task_count} 条　　档案文件：{arc_count} 个",
                         f"备注：{note.strip() or '（无）'}",
                         "",

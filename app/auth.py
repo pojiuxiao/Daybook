@@ -268,6 +268,31 @@ def require_perm(perm: str):
     return dep
 
 
+def require_module(module: str):
+    """工厂：业务模块准入（2026-12-05）。
+
+    判定统一走 perm_service.allowed_modules（中间件已算好放在 request.state.modules）：
+    科室开通 ∩ 人员被授权；督办吃本科室全部已开通模块；管理员/特权直通。
+    无权限 → 303 回首页并带 `?denied=模块码`，首页据此提示，不抛 403（内网看不懂 403）。
+    """
+
+    def dep(request: Request, db: Session = Depends(get_db)):
+        u = get_current_user(request, db)
+        if u is None:
+            raise AuthRedirect(f"/login?next={quote(request.url.path)}")
+        mods = getattr(request.state, "modules", None)
+        if mods is None:
+            from app.services import perm_service
+
+            mods = perm_service.allowed_modules(db, request.state.user or u)
+            request.state.modules = mods
+        if module in mods:
+            return u
+        raise AuthRedirect(f"/?denied={module}")
+
+    return dep
+
+
 def ensure_default_admin(db: Session) -> None:
     """无用户时建默认管理员（admin / admin123），并提示首次登录后改密。"""
     if db.query(User).count() == 0:

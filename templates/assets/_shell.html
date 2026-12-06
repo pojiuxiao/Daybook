@@ -1,0 +1,347 @@
+{% extends "base.html" %}
+{% from "assets/_macros.html" import i %}
+
+{% block title %}{{ page_title }} · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="asset-app" data-view="{{ view }}" data-focus="{{ focus|default('') }}"
+     data-open="{{ open_id|default(0) }}" data-manage="{{ 1 if can_manage else 0 }}">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">ASSET LEDGER <em>/</em> {{ year }}</p>
+      <h1 class="page-title">{{ page_title }}</h1>
+      <p class="lede" id="pageLede">{{ page_lede }}</p>
+    </div>
+    <div class="quick-actions">
+      {% if can_operate %}
+      <a class="quick-btn" data-tone="in" href="/assets/new">
+        <span class="qi">{{ i('plus', 13) }}</span>建档
+      </a>
+      {% endif %}
+      {% if view == 'overview' %}
+        {% if can_operate %}
+        <button class="quick-btn" type="button" data-tone="in" data-modal="flow" data-direction="in">
+          <span class="qi">{{ i('arrowDown', 13) }}</span>入库
+        </button>
+        <button class="quick-btn" type="button" data-tone="out" data-modal="flow" data-direction="out">
+          <span class="qi">{{ i('arrowUp', 13) }}</span>出库
+        </button>
+        {% elif can_apply %}
+        <button class="quick-btn" type="button" data-tone="out" data-modal="flow" data-direction="out">
+          <span class="qi">{{ i('arrowUp', 13) }}</span>申领
+        </button>
+        {% endif %}
+        {% if can_operate or can_apply %}
+        <button class="quick-btn" type="button" data-tone="repair" data-modal="repair">
+          <span class="qi">{{ i('wrench', 13) }}</span>报修
+        </button>
+        <button class="quick-btn" type="button" data-tone="scrap" data-modal="scrap">
+          <span class="qi">{{ i('trash', 13) }}</span>报废
+        </button>
+        {% endif %}
+      {% elif view == 'flows' %}
+        {% if can_operate %}
+        <button class="btn primary" type="button" data-modal="flow" data-direction="in">
+          {{ i('plus', 13) }} 登记出入库
+        </button>
+        {% elif can_apply %}
+        <button class="btn primary" type="button" data-modal="flow" data-direction="out">
+          {{ i('plus', 13) }} 申领资产
+        </button>
+        {% endif %}
+      {% elif view == 'repairs' %}
+        {% if can_operate or can_apply %}
+        <button class="btn primary" type="button" data-modal="repair">
+          {{ i('plus', 13) }} 新建报修
+        </button>
+        {% endif %}
+      {% elif view == 'scraps' %}
+        {% if can_operate or can_apply %}
+        <button class="btn primary" type="button" data-modal="scrap">
+          {{ i('plus', 13) }} 提交报废申请
+        </button>
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+
+  <nav class="view-switch" aria-label="资产视图">
+    <a class="nav-btn {{ 'active' if view == 'overview' }}" href="/assets">资产总览</a>
+    <a class="nav-btn {{ 'active' if view == 'flows' }}" href="/assets/flows">出入库</a>
+    <a class="nav-btn {{ 'active' if view == 'repairs' }}" href="/assets/repairs">维修
+      {% if repair_badge %}<span class="nav-count">{{ repair_badge }}</span>{% endif %}</a>
+    <a class="nav-btn {{ 'active' if view == 'scraps' }}" href="/assets/scraps">报废
+      {% if scrap_badge %}<span class="nav-count rust">{{ scrap_badge }}</span>{% endif %}</a>
+  </nav>
+
+  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  {% if ok %}<div class="flash ok">{{ ok }}</div>{% endif %}
+
+  {% block asset_body %}{% endblock %}
+
+  {# ---------------------------------------------------------------- 抽屉 #}
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="assetDrawer" aria-hidden="true" aria-label="详情"></aside>
+
+  {# ---------------------------------------------------------------- 出入库 / 申领弹窗 #}
+  {% if can_operate or can_apply %}
+  <div class="modal" id="modal-flow" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="flowTitle">
+      <div class="modal-head">
+        <div>
+          {% if can_operate %}
+          <p class="modal-kicker">NEW FLOW / 出入库</p>
+          <h2 id="flowTitle">登记出入库</h2>
+          <p>一次登记一笔流转；入库即生效，领用与借用需仓库督办确认后才变更状态。</p>
+          {% else %}
+          <p class="modal-kicker">CLAIM / 申领</p>
+          <h2 id="flowTitle">申领资产</h2>
+          <p>从{{ store_dept or '仓库科室' }}名下的「闲置」资产里挑一台，提交后等确认出库。</p>
+          {% endif %}
+        </div>
+        <button class="icon-close" type="button" data-close-modal aria-label="关闭">{{ i('close', 15) }}</button>
+      </div>
+      <form method="post" action="/assets/flows/new" autocomplete="off" data-flow-form
+            {% if not can_operate %}data-claim="1"{% endif %}>
+        <div class="form-grid">
+          {% if can_operate %}
+          <div class="field full">
+            <span>业务类型</span>
+            <div class="type-options">
+              <label><input type="radio" name="direction" value="in" checked><span>{{ i('arrowDown', 13) }} 入库</span></label>
+              <label><input type="radio" name="direction" value="out"><span>{{ i('arrowUp', 13) }} 出库</span></label>
+            </div>
+          </div>
+          <label class="field">
+            <span>入库 / 出库方式 *</span>
+            <select name="kind" data-kind-in>
+              {% for k, desc in in_kinds %}
+              <option value="{{ k }}" data-allow="{{ {'purchase': 'pending_in', 'other_in': 'pending_in', 'return': 'borrowed,in_use', 'repair_back': 'repairing'}.get(k, '') }}">{{ desc.split('：')[0] }}</option>
+              {% endfor %}
+            </select>
+            <select name="kind" data-kind-out disabled>
+              {% for k, desc in out_kinds %}
+              <option value="{{ k }}" data-allow="in_stock">{{ desc.split('：')[0] }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% else %}
+          <input type="hidden" name="direction" value="out">
+          <label class="field">
+            <span>申领方式 *</span>
+            <select name="kind" data-kind-out>
+              <option value="issue" data-allow="in_stock">领用（长期配发到本科室）</option>
+              <option value="borrow" data-allow="in_stock">借用（临时，需填归还日期）</option>
+            </select>
+          </label>
+          {% endif %}
+          <label class="field">
+            <span>数量 *</span>
+            <input type="number" name="qty" min="1" value="1" required>
+          </label>
+          <label class="field full">
+            <span>选择资产 *</span>
+            <select name="asset_id" required data-asset-select>
+              <option value="">请选择资产</option>
+              {% for a in movable_assets %}
+              <option value="{{ a.id }}"
+                      data-status="{{ a.status_label }}" data-status-key="{{ a.status }}"
+                      data-location="{{ a.location or '未登记位置' }}"
+                      data-user="{{ a.custodian or '无使用人' }}">{{ a.name }} · {{ a.code }}{% if not can_operate %} · {{ a.dept or '未指定科室' }}{% endif %}</option>
+              {% endfor %}
+            </select>
+            <small class="field-hint" data-asset-hint>{% if not can_operate and not movable_assets %}仓库暂无可申领的闲置资产{% else %}选择资产后显示当前状态与位置{% endif %}</small>
+          </label>
+          {% if can_operate %}
+          <label class="field">
+            <span data-party-label>供应商 / 来源 *</span>
+            <input name="party" data-party placeholder="如：京东企业购" required>
+          </label>
+          <label class="field" data-to-dept hidden>
+            <span>领用科室</span>
+            <select name="to_dept">
+              <option value="">（不转科室，仍归仓库）</option>
+              {% for d in depts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>存放位置</span>
+            <input name="location" data-location placeholder="如：1F 收货区">
+          </label>
+          <label class="field">
+            <span>经办人 *</span>
+            <input name="handler" value="{{ me }}" required>
+          </label>
+          {% else %}
+          <label class="field">
+            <span>申领人</span>
+            <input value="{{ me }}" readonly>
+          </label>
+          {% endif %}
+          <label class="field" data-expected hidden>
+            <span>预计归还日期 *</span>
+            <input type="date" name="expected_return">
+          </label>
+          <label class="field">
+            <span>单据日期</span>
+            <input type="date" name="move_date" value="{{ today.isoformat() }}">
+          </label>
+          <label class="field full">
+            <span>备注</span>
+            <input name="remark" placeholder="{% if can_operate %}可选，说明用途或来源{% else %}可选，说明申领用途{% endif %}">
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close-modal>取消</button>
+          <button type="submit" class="btn primary" data-flow-submit>{% if can_operate %}确认入库{% else %}提交申领{% endif %}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# ---------------------------------------------------------------- 报修弹窗 #}
+  <div class="modal" id="modal-repair" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="repairTitle">
+      <div class="modal-head">
+        <div>
+          <p class="modal-kicker">NEW REPAIR / 维修</p>
+          <h2 id="repairTitle">新建报修</h2>
+          <p>提交后自动生成送修单，资产状态变为「维修中」。</p>
+        </div>
+        <button class="icon-close" type="button" data-close-modal aria-label="关闭">{{ i('close', 15) }}</button>
+      </div>
+      <form method="post" action="/assets/repairs/new" autocomplete="off">
+        <div class="form-grid">
+          <label class="field full">
+            <span>选择资产 *</span>
+            <select name="asset_id" required data-asset-select>
+              <option value="">请选择资产</option>
+              {% for a in fixable_assets %}
+              <option value="{{ a.id }}" data-status="{{ a.status_label }}" data-status-key="{{ a.status }}"
+                      data-location="{{ a.location or '未登记位置' }}"
+                      data-user="{{ a.custodian or '无使用人' }}">{{ a.name }} · {{ a.code }}</option>
+              {% endfor %}
+            </select>
+            <small class="field-hint" data-asset-hint>选择资产后显示当前状态与位置</small>
+          </label>
+          <label class="field">
+            <span>送修日期 *</span>
+            <input type="date" name="report_date" value="{{ today.isoformat() }}" required>
+          </label>
+          <label class="field">
+            <span>预计费用（元）</span>
+            <input type="number" name="cost" min="0" value="0">
+          </label>
+          <label class="field full">
+            <span>故障描述 *</span>
+            <input name="fault" required placeholder="简要描述故障现象">
+          </label>
+          <label class="field">
+            <span>维修方</span>
+            <input name="vendor" placeholder="如：联想服务站（不清楚可留空，由仓库安排）">
+          </label>
+          <label class="field">
+            <span>备注</span>
+            <input name="note" placeholder="可选，补充说明">
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close-modal>取消</button>
+          <button type="submit" class="btn primary">提交报修</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# ---------------------------------------------------------------- 报废弹窗 #}
+  <div class="modal" id="modal-scrap" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="scrapTitle">
+      <div class="modal-head">
+        <div>
+          <p class="modal-kicker">NEW SCRAP / 报废</p>
+          <h2 id="scrapTitle">提交报废申请</h2>
+          <p>提交后资产转「待报废」，经{{ store_dept or '仓库科室' }}督办审批后才能处置。</p>
+        </div>
+        <button class="icon-close" type="button" data-close-modal aria-label="关闭">{{ i('close', 15) }}</button>
+      </div>
+      <form method="post" action="/assets/scraps/new" autocomplete="off">
+        <div class="form-grid">
+          <label class="field full">
+            <span>选择资产 *</span>
+            <select name="asset_id" required data-asset-select data-price-hint="scrapValue">
+              <option value="">请选择资产</option>
+              {% for a in scrappable_assets %}
+              <option value="{{ a.id }}" data-status="{{ a.status_label }}" data-status-key="{{ a.status }}"
+                      data-location="{{ a.location or '未登记位置' }}"
+                      data-user="{{ a.custodian or '无使用人' }}"
+                      data-price="{{ price_value(a.purchase_price) }}">{{ a.name }} · {{ a.code }}</option>
+              {% endfor %}
+            </select>
+            <small class="field-hint" data-asset-hint>选择资产后显示当前状态与位置</small>
+          </label>
+          <label class="field">
+            <span>申请人 *</span>
+            <input name="applicant" value="{{ me }}" required>
+          </label>
+          <label class="field">
+            <span>资产原值</span>
+            <input id="scrapValue" readonly value="—">
+          </label>
+          <label class="field full">
+            <span>报废原因 *</span>
+            <textarea name="reason" rows="3" required placeholder="如：电池鼓包，存在安全隐患"></textarea>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close-modal>取消</button>
+          <button type="submit" class="btn primary">提交申请</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# ---------------------------------------------------------------- 通用操作弹窗（驳回 / 冲销 / 取消 / 处置） #}
+  <div class="modal" id="modal-action" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card narrow" role="dialog" aria-modal="true" aria-labelledby="actionTitle">
+      <div class="modal-head">
+        <div>
+          <p class="modal-kicker">ACTION / 操作</p>
+          <h2 id="actionTitle">确认操作</h2>
+          <p id="actionSub">请填写必要信息。</p>
+        </div>
+        <button class="icon-close" type="button" data-close-modal aria-label="关闭">{{ i('close', 15) }}</button>
+      </div>
+      <form method="post" id="actionForm" autocomplete="off">
+        <div class="form-grid">
+          <label class="field full" data-action-field="method" hidden>
+            <span>处置方式</span>
+            <input name="method" disabled placeholder="如：报废回收">
+          </label>
+          <label class="field full" data-action-field="result" hidden>
+            <span>维修结果</span>
+            <input name="result" disabled placeholder="如：已更换电源模块">
+          </label>
+          <label class="field full" id="actionReasonWrap">
+            <span id="actionReasonLabel">理由 *</span>
+            <textarea name="reason" id="actionReason" rows="3" placeholder="请说明原因"></textarea>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close-modal>取消</button>
+          <button type="submit" class="btn primary" id="actionSubmit">确认</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset_url('js/assets.js') }}"></script>
+{% endblock %}

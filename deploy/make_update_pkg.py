@@ -62,7 +62,7 @@ EXCLUDE_SUFFIX = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".db", ".sqlite
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "wheels", ".pytest_cache", "node_modules"}
 
 # 与 make_release.py 保持一致：tests/review 下的截图/演示数据产物不入包、不参与比对。
-ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_")
+ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_", "_gen_", "_restore_report")
 
 
 def is_artifact_dir(name: str) -> bool:
@@ -309,7 +309,8 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
     if d["changed"] or d["added"]:
         A("| 覆盖程序文件 | **先停服务**（`sc stop TaskHub`），覆盖完再启动 |")
         A("| 只改模板/前端 | 也建议停 —— 跑着的进程缓存着旧模板，停机能避免「看着好、刷新就乱」 |")
-        A("| 动到数据库结构 | 本次**没有**自动迁移，如需手工迁移见部署手册 |")
+        A("| 动到数据库结构 | 服务启动时会自动跑 `app/migrations/` 里的新迁移；"
+          "只有加表加列、不删业务数据。具体迁移见 `_VERSION.txt` 技术变更段 |")
     else:
         A("| 无文件变动 | 不用停 |")
     A("")
@@ -319,21 +320,11 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
     if d["changed"]:
         A("| 文件 | 行数 | 说明 |")
         A("|---|---|---|")
+        # 只放长期有效的通用说明；具体某版的改动说明写在 _VERSION.txt 与 CHANGELOG，
+        # 在这里硬编码会随版本迭代迅速过时（曾一直显示 v0.8.0 时代的说明）。
         NOTES = {
-            "app/routers/admin.py": "新增数据还原 3 条路由、版本信息传参",
-            "app/services/upgrade_service.py": "白名单补 `_VERSION.txt` 等 3 项",
-            "app/__init__.py": "版本号 0.7.0 → 0.8.0",
-            "templates/admin/system.html": "新增数据还原卡片、版本信息卡片",
-            "templates/defs.html": "每日周期相关（功能开发会话改动）",
-            "app/models.py": "每日周期相关（功能开发会话改动）",
-            "app/services/task_service.py": "每日周期相关（功能开发会话改动）",
-            "tests/review/test_period_day.py": "每日周期自测（11 项）",
-            "tests/review/test_upgrade_e2e.py": "代码升级自测（61 项）",
-            "deploy/DEPLOY_GUIDE.md": "还原章节、升级改用 make_release",
-            "README.md": "备份/还原/升级/版本控制四节",
-            "collab/CHANGELOG.md": "变更台账",
-            "COLLAB.md": "契约区补 3 条路由",
-            ".gitignore": "排除 `.workbuddy/`",
+            "app/__init__.py": f"版本号 {d['old_version']} → {ver_new}",
+            "collab/CHANGELOG.md": "变更台账（本次逐项改动看这里）",
         }
         for rel in d["changed"]:
             ld = d["line_delta"].get(rel)
@@ -351,21 +342,10 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
     if d["added"]:
         A("| 文件 | 用途 |")
         A("|---|---|")
+        # 同上：只留长期有效说明，别把某一版的具体数字写死在这里。
         NOTES = {
-            "app/services/restore_service.py": "数据还原的核心逻辑",
-            "app/services/version_service.py": "版本号单一来源与一致性自检",
-            "app/services/upgrade_service.py": "白名单补 `_VERSION.txt` 等 3 项",
-            "templates/admin/restore.html": "还原确认页（摊开数据量对比表）",
-            "templates/admin/upgrade.html": "代码升级确认页",
-            "deploy/make_release.py": "打标准升级包",
-            "deploy/make_release.bat": "打包入口",
-            "deploy/速查单_运维.md": "运维速查卡（贴服务器旁）",
-            "deploy/速查单_发版.md": "发版速查（留开发机）",
-            "tests/review/test_restore_e2e.py": "还原 + 版本控制自测（92 项）",
-            "tests/review/test_upgrade_e2e.py": "代码升级自测（61 项）",
-            "tests/review/test_period_day.py": "每日周期自测（11 项）",
             "_VERSION.txt": "版本号与更新说明（权威来源）",
-            ".gitattributes": "换行规则：bat 强制 CRLF",
+            ".gitattributes": "换行规则：bat 强制 CRLF、sh 强制 LF",
         }
         for rel in d["added"]:
             A(f"| `{rel}` | {NOTES.get(rel, '')} |")
@@ -376,8 +356,10 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
     if d["removed"]:
         A("## 已不再使用的文件")
         A("")
-        A("> ⚠️ **本更新包不做删除。** 这些文件留在服务器上不影响运行（旧模板不再被引用而已）。")
-        A("> 真要清理，等确认新版本运行正常后再手工删。")
+        A("> ⚠️ **本更新包不做删除。** 这些文件留在服务器上不影响运行——常见情况是"
+          "`_包说明.txt` 这类打包时动态生成的根目录说明（不写进项目源码，所以比对时显示「旧包有、现在无」），"
+          "或旧版模板/脚本已不被引用。真要清理，等确认新版本运行正常后再手工删；"
+          "需要升级服务自动删时走包内 `_DELETE.txt`。")
         A("")
         for rel in d["removed"]:
             A(f"- `{rel}`")
@@ -421,8 +403,8 @@ def build_report(d: dict, cur: dict[str, Path], zip_path: Path | None, out: Path
 
     A("## 验证清单")
     A("")
-    A("- [ ] `/healthz` 返回 `\"version\":\"0.8.0\"`")
-    A("- [ ] 后台「版本信息」显示 0.8.0，且无红色不一致警告")
+    A(f"- [ ] `/healthz` 返回 `\"version\":\"{ver_new}\"`")
+    A(f"- [ ] 后台「版本信息」显示 {ver_new}，且无红色不一致警告")
     A("- [ ] 打开台账、事件登记、档案库、打印清单 —— 都能正常打开")
     A("- [ ] 后台 → 系统运维 → 点一次「立即备份」成功")
     A("- [ ] 后台 → 系统运维 → 备份列表的「还原」能进确认页（**别真执行**）")

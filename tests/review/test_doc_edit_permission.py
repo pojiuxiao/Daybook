@@ -44,9 +44,29 @@ dbmod.SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit
 main_mod.SessionLocal = dbmod.SessionLocal
 db = dbmod.SessionLocal()
 
-for uname, disp, role in [("admin", "管理员", "admin"), ("zhang", "张三", "user"), ("li", "李四", "user")]:
+db.add(models.Department(name="信息科", active=True))
+db.flush()
+_s_zhang = models.Staff(name="张三", dept="信息科", role="handler", active=True)
+_s_li = models.Staff(name="李四", dept="信息科", role="handler", active=True)
+db.add_all([_s_zhang, _s_li])
+db.flush()
+
+for uname, disp, role, sid in [
+    ("admin", "管理员", "admin", None),
+    ("zhang", "张三", "user", _s_zhang.id),
+    ("li", "李四", "user", _s_li.id),
+]:
     db.add(models.User(username=uname, display_name=disp,
-                       password_hash=hash_password("pw123456"), role=role, active=True))
+                       password_hash=hash_password("pw123456"), role=role,
+                       active=True, staff_id=sid))
+db.commit()
+
+# 2026-12-06 全站模块授权：测试库不跑迁移，按 m_0020 口径全开
+# （本用例测的是「事件编辑权限」，模块授权必须放行，否则 /docs 一律被拦）
+for _m in models.MODULE_CODES:
+    db.add(models.DeptModule(dept="信息科", module=_m))
+    db.add(models.StaffModule(staff_id=_s_zhang.id, module=_m))
+    db.add(models.StaffModule(staff_id=_s_li.id, module=_m))
 db.commit()
 
 

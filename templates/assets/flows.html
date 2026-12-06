@@ -1,0 +1,92 @@
+{% extends "assets/_shell.html" %}
+{% from "assets/_macros.html" import i, pill, money %}
+
+{% block asset_body %}
+<section class="metric-strip" aria-label="出入库指标">
+  <div class="metric"><span>近 30 日入库</span><strong>{{ metrics.in30 }}<small>笔</small></strong><em class="up">设备入库与归还</em></div>
+  <div class="metric"><span>近 30 日出库</span><strong>{{ metrics.out30 }}<small>笔</small></strong><em>领用与借用</em></div>
+  <div class="metric"><span>待确认</span><strong>{{ metrics.pending }}<small>笔</small></strong><em class="warn">需经办人确认后生效</em></div>
+  <div class="metric"><span>涉及资产</span><strong>{{ metrics.assets }}<small>项</small></strong><em>近 30 日去重</em></div>
+</section>
+
+<section class="panel records-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      <span class="panel-idx">01</span>
+      <div><h2>最近流水</h2><p>共 {{ rows|length }} 笔 · 按时间倒序</p></div>
+    </div>
+    <div class="search">
+      {{ i('search', 13) }}
+      <input id="flowSearch" type="search" placeholder="搜索单号 / 资产 / 经办人" aria-label="搜索出入库流水">
+    </div>
+  </div>
+  <div class="chip-row" id="flowChips">
+    <button class="chip active" type="button" data-filter="all">全部 <em>{{ rows|length }}</em></button>
+    <button class="chip" type="button" data-filter="pending">待确认</button>
+    <button class="chip" type="button" data-filter="approved">已完成</button>
+    <button class="chip" type="button" data-filter="in">入库</button>
+    <button class="chip" type="button" data-filter="out">出库</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:112px">单号</th>
+          <th style="width:92px">类型</th>
+          <th>资产</th>
+          <th style="width:52px">数量</th>
+          <th style="width:150px">来源 / 去向</th>
+          <th style="width:150px" class="hide-sm">位置</th>
+          <th style="width:84px" class="hide-md">经办人</th>
+          <th style="width:104px">日期</th>
+          <th style="width:88px">状态</th>
+          <th style="width:130px">操作</th>
+        </tr>
+      </thead>
+      <tbody id="flowRows">
+        {% for r in rows %}
+        <tr data-status="{{ r.status }}" data-direction="{{ r.direction }}"
+            data-search="{{ (r.code ~ ' ' ~ r.asset_name ~ ' ' ~ r.asset_code ~ ' ' ~ r.handler ~ ' ' ~ r.party ~ ' ' ~ r.kind_label) | lower }}">
+          <td class="code">{{ r.code }}</td>
+          <td><span class="type {{ 'in' if r.direction == 'in' else 'out' }}">{{ i('arrowDown', 11) if r.direction == 'in' else i('arrowUp', 11) }} {{ '入库' if r.direction == 'in' else '出库' }}</span></td>
+          <td>
+            <span class="cell-main">{{ r.asset_name }}</span>
+            <span class="cell-sub">{{ r.asset_code }} · {{ r.kind_label }}</span>
+          </td>
+          <td class="mono">{{ r.qty }}</td>
+          <td>{{ r.party }}</td>
+          <td class="loc hide-sm">{{ r.location }}</td>
+          <td class="hide-md">{{ r.handler }}</td>
+          <td class="mono">{{ r.date.strftime('%Y-%m-%d') if r.date else '—' }}</td>
+          <td>{{ pill(r.status, r.status_label) }}</td>
+          <td class="nowrap">
+            {% if r.can_confirm %}
+            <form method="post" action="/assets/flows/{{ r.id }}/confirm?next=/assets/flows" class="inline">
+              <button class="mini-btn primary" type="submit">确认</button>
+            </form>
+            <button class="mini-btn danger" type="button"
+                    data-action-post="/assets/flows/{{ r.id }}/reject?next=/assets/flows"
+                    data-action-title="驳回 {{ r.code }}"
+                    data-action-sub="驳回后资产状态不变，单据置为已驳回。"
+                    data-action-reason="1">驳回</button>
+            {% elif r.status == 'approved' and can_manage %}
+            <button class="mini-btn" type="button"
+                    data-action-post="/assets/flows/{{ r.id }}/reverse?next=/assets/flows"
+                    data-action-title="冲销 {{ r.code }}"
+                    data-action-sub="冲销会生成反向单并把资产回滚到登记前的状态。"
+                    data-action-reason="0">冲销</button>
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}
+        <tr><td colspan="10"><div class="empty">{{ i('search', 26) }}<p>还没有出入库记录</p><p class="hint">点右上「登记出入库」开始</p></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot"><span>共 {{ rows|length }} 笔</span><span>入库即生效 · 出库需确认</span></div>
+</section>
+{% endblock %}

@@ -11,6 +11,9 @@ from app.models import Setting
 # key -> (默认 value, 默认 label)
 DEFAULTS = {
     "approval_mode": ("self", "审核模式"),
+    # 资产仓库科室（2026-12-05）：全院的出入库、送修、报废处置都归这个科室；
+    # 其它科室只能对本院/本科室资产提「申领 / 报修 / 报废申请」。
+    "asset_store_dept": ("", "资产仓库科室"),
 }
 
 

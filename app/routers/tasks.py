@@ -7,12 +7,16 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.config import MAX_FILES_PER_BATCH, MAX_UPLOAD_MB
+from app.auth import require_module
 from app.database import get_db
 from app.qparams import qint
 from app.models import (
+    MODULE_CODES,
+    MODULE_LABELS,
     STATUS_FLOW,
     STATUS_LABELS,
     Department,
@@ -30,9 +34,15 @@ from app.services import approval
 from app.services import archive
 from app.services import task_service as svc
 from app.services import validators as val
+from app.services.perm_service import MODULE_HOME
 from app.templating import templates
 
-router = APIRouter(tags=["tasks"])
+# 任务子路由全部要 tasks 模块授权（2026-12-06 全站授权）。
+router = APIRouter(tags=["tasks"], dependencies=[Depends(require_module("tasks"))])
+# 首页单独一个 router，**不挂模块守卫** —— 它是无权限用户唯一的落脚点，
+# 挂上就会 `/?denied=tasks` → 303 回 `/` → 再拦 → 无限重定向。
+# 首页内容是否降级成「可用模块」导航，在 ledger() 里判断。
+home_router = APIRouter(tags=["home"])
 
 YEARS_BACK = 5
 
@@ -90,7 +100,7 @@ def _archive_hint(task: Task) -> str:
     return ""
 
 
-@router.get("/")
+@home_router.get("/")
 def ledger(
     request: Request,
     db: Session = Depends(get_db),
@@ -102,6 +112,26 @@ def ledger(
     type_id: str = "",
 ):
     """台账总览。打开时顺带把到期的周期任务补生成出来。"""
+    # 全站授权（2026-12-06）：首页不 303（会自己跳自己死循环），
+    # 没有 tasks 权限就渲染「可用模块」导航页，一个任务字段都不给看。
+    mods = getattr(request.state, "modules", None) or set()
+    if "tasks" not in mods:
+        return templates.TemplateResponse(
+            request,
+            "no_module.html",
+            {
+                "mods": [
+                    {"code": c, "label": MODULE_LABELS[c], "path": MODULE_HOME[c]}
+                    for c in MODULE_CODES
+                    if c in mods and c in MODULE_HOME
+                ],
+                "no_staff": bool(
+                    (request.state.user or {}).get("role") == "user"
+                    and not (request.state.user or {}).get("staff_name")
+                ),
+            },
+        )
+
     created = svc.materialize_due_tasks(db)
     y = qint(year) or date.today().year
     tid = qint(type_id)
@@ -210,6 +240,9 @@ def task_detail(
             "can_resubmit": svc.can_resubmit_task(user, task),
             # 提交审核：仅办理科室人员或管理/特权用户可以点；责任科室是审核方，不该提交
             "can_submit": svc.can_submit_review(user, task),
+            # 强制办结：仅管理员可用，缺必交佐证时留痕跳过
+            "can_force": user.get("role") == "admin",
+            "missing_required": svc.missing_required(db, task),
             "staffs": _staff_names(db),
             "depts": _dept_names(db),
             # 人员 → 科室 / 科室 → 人员 双向映射：选科室后人员栏只列该科室人员（需求3）
@@ -273,6 +306,25 @@ def update_status(
 
     user = request.state.user or {}
     err = ""
+    force_flag = (force or "").strip() not in ("", "0")
+
+    # 必交交付物校验（2026-12-02）：办结/提交审核前必须传齐佐证。
+    # 放在所有状态分支之前统一拦截；管理员可勾「强制」跳过（写办理记录留痕）。
+    if to in ("done", "reviewing"):
+        missing = svc.missing_required(db, task)
+        if missing and not force_flag:
+            names = "、".join(missing[:5]) + ("……" if len(missing) > 5 else "")
+            return RedirectResponse(
+                f"/tasks/{tid}?err=" + quote(
+                    f"还有 {len(missing)} 项必交交付物未上传佐证（{names}）。补齐后再办结；"
+                    "确需先办结，请勾选「强制」由管理员跳过。"
+                ),
+                status_code=303,
+            )
+        if missing and force_flag:
+            note = (note or "") + ("；" if note else "") + (
+                f"强制跳过 {len(missing)} 项必交交付物检查（{missing[0]}等）"
+            )
 
     try:
         if to == "done":
@@ -307,7 +359,7 @@ def update_status(
                     "done",
                     operator=operator or user.get("display_name", ""),
                     note=note,
-                    force=(force or "").strip() not in ("", "0"),
+                    force=force_flag,
                 )
         elif to == "reviewing":
             # 提交审核：仅进行中可提交，并记录提交人（供严审排除自审）
@@ -369,7 +421,7 @@ def update_status(
                         "doing",
                         operator=operator or user.get("display_name", ""),
                         note=note,
-                        force=(force or "").strip() not in ("", "0"),
+                        force=force_flag,
                     )
             else:
                 svc.change_status(
@@ -378,7 +430,7 @@ def update_status(
                     to,
                     operator=operator or user.get("display_name", ""),
                     note=note,
-                    force=(force or "").strip() not in ("", "0"),
+                    force=force_flag,
                 )
     except ValueError as exc:
         err = str(exc)
@@ -852,6 +904,7 @@ def derive_rectify(
 def add_attachment(
     tid: int,
     names: str = Form(""),
+    required: str = Form(""),
     db: Session = Depends(get_db),
 ):
     task = db.get(Task, tid)
@@ -863,8 +916,27 @@ def add_attachment(
     if not items:
         return RedirectResponse(f"/tasks/{tid}?err=请先填写材料名称，每行一项", status_code=303)
 
-    svc.add_attachments(db, task, items)
+    svc.add_attachments(db, task, items, required=required.strip() not in ("", "0"))
     return RedirectResponse(f"/tasks/{tid}", status_code=303)
+
+
+@router.post("/tasks/{tid}/attachment/{aid}/required")
+def set_attachment_required(tid: int, aid: int, db: Session = Depends(get_db)):
+    """切换材料项的「必交 / 选交」。归档任务只读。"""
+    task = db.get(Task, tid)
+    att = db.get(TaskAttachment, aid)
+    if not task or not att or att.task_id != tid:
+        return RedirectResponse(f"/tasks/{tid}", status_code=303)
+    if task.status == "archived":
+        return RedirectResponse(
+            f"/tasks/{tid}?up_err=" + quote("任务已归档，不能再修改是否必交。"), status_code=303
+        )
+    att.required = not att.required
+    db.commit()
+    return RedirectResponse(
+        f"/tasks/{tid}?up_note=" + quote(f"「{att.name}」已设为" + ("必交" if att.required else "选交")),
+        status_code=303,
+    )
 
 
 @router.post("/tasks/{tid}/attachment/{aid}/toggle")
@@ -890,6 +962,77 @@ def toggle_attachment(tid: int, aid: int, db: Session = Depends(get_db)):
             att.uploaded_at = None
         db.commit()
     return RedirectResponse(f"/tasks/{tid}", status_code=303)
+
+
+@router.post("/tasks/{tid}/attachment/{aid}/edit")
+def edit_attachment(
+    tid: int,
+    aid: int,
+    name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """改佐证材料项名称（2026-12-02 大杨要求）。"""
+    task = db.get(Task, tid)
+    att = db.get(TaskAttachment, aid)
+    if not task or not att or att.task_id != tid:
+        return RedirectResponse(f"/tasks/{tid}", status_code=303)
+    if task.status == "archived":
+        return RedirectResponse(
+            f"/tasks/{tid}?up_err=" + quote("任务已归档，不能再修改佐证材料。"), status_code=303
+        )
+
+    new_name = (name or "").strip()
+    if not new_name:
+        return RedirectResponse(
+            f"/tasks/{tid}?up_err=" + quote("材料名称不能为空。"), status_code=303
+        )
+    if len(new_name) > 200:
+        return RedirectResponse(
+            f"/tasks/{tid}?up_err=" + quote("材料名称不能超过 200 字。"), status_code=303
+        )
+
+    old_name = att.name
+    att.name = new_name
+    db.commit()
+    return RedirectResponse(
+        f"/tasks/{tid}?up_note=" + quote(f"材料项「{old_name}」已改名为「{new_name}」"),
+        status_code=303,
+    )
+
+
+@router.post("/tasks/{tid}/attachment/{aid}/delete")
+def delete_attachment(tid: int, aid: int, db: Session = Depends(get_db)):
+    """删除佐证材料项；已上传附件改为「其他佐证」保留，绝不顺手删文件。"""
+    task = db.get(Task, tid)
+    att = db.get(TaskAttachment, aid)
+    if not task or not att or att.task_id != tid:
+        return RedirectResponse(f"/tasks/{tid}", status_code=303)
+    if task.status == "archived":
+        return RedirectResponse(
+            f"/tasks/{tid}?up_err=" + quote("任务已归档，不能再删除佐证材料。"), status_code=303
+        )
+
+    name = att.name
+    file_count = len(att.files)
+    if file_count:
+        # 先把附件摘下来变成通用佐证，再删材料项。
+        # 不能直接 db.delete(att)：关系上有 delete-orphan，会把真实文件的库记录也带走。
+        db.execute(
+            update(TaskFile)
+            .where(TaskFile.attachment_id == aid)
+            .values(attachment_id=None)
+        )
+        db.flush()
+        db.expire(att, ["files"])
+    db.delete(att)
+    db.commit()
+    db.refresh(task)
+    archive.write_task_index(db, task)
+
+    note = f"已删除材料项「{name}」"
+    if file_count:
+        note += f"，{file_count} 个附件保留为「其他佐证」"
+    return RedirectResponse(f"/tasks/{tid}?up_note=" + quote(note), status_code=303)
 
 
 # ---------------------------------------------------------------- 佐证附件（真实文件）

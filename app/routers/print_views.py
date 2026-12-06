@@ -11,13 +11,14 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from sqlalchemy.orm import Session
 
+from app.auth import require_module
 from app.database import get_db
 from app.models import Department, IncomingDoc, Task, TaskDef, User
 from app.qparams import qint
 from app.services import task_service as svc
 from app.templating import templates
 
-router = APIRouter(tags=["print"])
+router = APIRouter(tags=["print"], dependencies=[Depends(require_module("print"))])
 
 
 @router.get("/print/center")

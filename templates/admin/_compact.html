@@ -34,6 +34,31 @@
   .adm-page .name-cell { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .adm-page .name-cell input[type="text"] { flex: 1 1 110px; min-width: 0; font-size: 12.5px; padding: 6px 8px; }
 
+  /* ---- 行内「查看 / 编辑」两态（2026-12-05 大杨要求） ----
+     表格默认只显示文字，点「编辑」才把输入框换上来 —— 一进页面满屏输入框，
+     改一个字就得点保存，既费眼也容易误改。人员表与科室表共用这套类。 */
+  .adm-page .cell-text { display: block; line-height: 1.5; }
+  .adm-page .cell-edit { display: none; }
+  .adm-page .cell-edit input[type="text"],
+  .adm-page .cell-edit select {
+    width: 100%;
+    min-width: 0;
+    font-size: 12.5px;
+    padding: 5px 7px;
+  }
+  .adm-page tr.editing > td { background: var(--surface-2); }
+  .adm-page tr.editing .cell-text { display: none; }
+  .adm-page tr.editing .cell-edit { display: block; }
+  .adm-page tr.editing .cell-edit.name-cell { display: flex; }
+
+  /* 操作列：查看态 = 编辑 / 停用 / 删除；编辑态 = 保存 / 取消（启停与删除先收起来，免误点） */
+  .adm-page .row-edit-actions .btn-save,
+  .adm-page .row-edit-actions .btn-cancel { display: none; }
+  .adm-page tr.editing .row-edit-actions .btn-edit,
+  .adm-page tr.editing .row-edit-actions .act-always { display: none; }
+  .adm-page tr.editing .row-edit-actions .btn-save,
+  .adm-page tr.editing .row-edit-actions .btn-cancel { display: inline-block; }
+
   /* 页内标签条（2026-10-26：人员管理页合并工作人员/科室两个标签） */
   .adm-page .tab-bar {
     display: flex;

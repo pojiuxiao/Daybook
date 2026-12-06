@@ -104,29 +104,45 @@ def nav_counts() -> dict:
         db.close()
 
 
-def can_issue(user) -> bool:
-    """当前用户所在科室是否有发文权限（2026-11-30）。
+def can_use(request, module: str) -> bool:
+    """业务模块授权（2026-12-05）：模板里判侧栏入口/按钮用。
 
-    - 管理员 / 特权用户：全放行（管理方视角）。
-    - 普通用户：按 users.dept → departments.can_issue 查；用户未绑定科室或科室不存在则无权限。
-    查询失败一律返回 False（宁可少显示入口，不可越权）。
+    权限由中间件一次算好放在 request.state.modules，优先读它；
+    没有（比如模板被单独渲染）就现算一遍。异常一律按无权限处理。
     """
+    mods = getattr(request.state, "modules", None)
+    if mods is not None:
+        return module in mods
+    user = getattr(request.state, "user", None)
     if not user:
         return False
-    role = user.get("role") if isinstance(user, dict) else getattr(user, "role", "")
-    if role in ("admin", "privileged"):
-        return True
-    dept = (user.get("dept") if isinstance(user, dict) else getattr(user, "dept", "")) or ""
-    dept = str(dept).strip()
-    if not dept:
-        return False
     from app.database import SessionLocal
-    from app.models import Department
+    from app.services import perm_service
 
     db = SessionLocal()
     try:
-        row = db.query(Department).filter(Department.name == dept).first()
-        return bool(row and row.can_issue and row.active)
+        return perm_service.module_allowed(db, user, module)
+    except Exception:
+        return False
+    finally:
+        db.close()
+
+
+def can_issue(user) -> bool:
+    """当前用户能否发文（2026-11-30，2026-12-05 改走模块授权）。
+
+    历史上是「本科室 departments.can_issue=1」，现在统一成 `issued` 模块：
+    科室开通 ∩ 人员被授权（督办自动拥有本科室已开通模块），管理员/特权直通。
+    查询不到一律 False（宁可少显示入口，不可越权）。
+    """
+    if not user:
+        return False
+    from app.database import SessionLocal
+    from app.services import perm_service
+
+    db = SessionLocal()
+    try:
+        return perm_service.module_allowed(db, user, "issued")
     except Exception:
         return False
     finally:
@@ -134,10 +150,10 @@ def can_issue(user) -> bool:
 
 
 def pending_issued(user) -> dict:
-    """顶部消息条：当前用户所在科室有几条来文还没一键导入成事件。
+    """顶部消息条：当前用户所在科室有几份发文还没带入成事件。
 
     模板全局函数，每个页面渲染时现算；查询失败一律按 0 处理，绝不让提醒条
-    把正常页面搞崩。口径与「来文登记」页面一致（app.services.issued_service）。
+    把正常页面搞崩。口径与「从发文导入」一致（app.services.issued_service）。
     """
     if not user:
         return {"count": 0, "latest": ""}
@@ -194,6 +210,7 @@ def dict_options(kind: str) -> list[dict]:
 
 templates.env.globals.update(
     nav_counts=nav_counts,
+    can_use=can_use,
     can_issue=can_issue,
     pending_issued=pending_issued,
     dict_options=dict_options,

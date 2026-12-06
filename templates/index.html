@@ -8,9 +8,13 @@
     <div class="sub">{{ filters.year }} 年度 · 共 {{ stats.total }} 条任务 · 数据实时统计</div>
   </div>
   <div class="btn-row">
+    {% if can_use(request, 'print') %}
     <a class="btn" href="/print/list?{{ request.url.query }}">打印清单</a>
     <a class="btn" href="/export/tasks.xlsx?{{ request.url.query }}">导出 Excel</a>
+    {% endif %}
+    {% if can_use(request, 'docs') %}
     <a class="btn primary" href="/docs/new">+ 新增事件</a>
+    {% endif %}
   </div>
 </div>
 
@@ -164,7 +168,9 @@
         </td>
         <td class="actions">
           <a href="/tasks/{{ t.id }}">详情</a>
+          {% if can_use(request, 'print') %}
           <a href="/print/task/{{ t.id }}" target="_blank">打印</a>
+          {% endif %}
         </td>
       </tr>
       {% else %}

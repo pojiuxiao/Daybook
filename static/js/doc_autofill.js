@@ -37,7 +37,7 @@
       if (p && !seen[p]) { seen[p] = 1; uniq.push(p); }
     });
     if (!uniq.length) return "";
-    return "依据来文：" + uniq.join("、");
+    return "依据文件：" + uniq.join("、");
   }
 
   function bind() {

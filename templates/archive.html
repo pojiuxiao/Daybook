@@ -13,7 +13,7 @@
       <code style="font-size:12px;">data/archive</code> 目录里，拷走即可带走
     </div>
   </div>
-  <a class="btn" href="/docs">去事件登记</a>
+  {% if can_use(request, 'docs') %}<a class="btn" href="/docs">去事件登记</a>{% endif %}
 </div>
 
 {% if err %}<div class="flash danger">{{ err }}</div>{% endif %}

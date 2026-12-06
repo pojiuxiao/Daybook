@@ -51,6 +51,25 @@ if not db.query(models.User).filter_by(username="pu").first():
                        password_hash=hash_password("pu123"), role="user", active=True))
 db.commit()
 
+# 2026-12-06 全站模块授权：普通用户也要能进 /defs，否则模块守卫先一步 303，
+# 测不到「非管理员点开关被业务层拒绝」这件事。
+if not db.query(models.Department).filter_by(name="信息科").first():
+    db.add(models.Department(name="信息科", active=True))
+    db.flush()
+_s = db.query(models.Staff).filter_by(name="普通用户").first()
+if _s is None:
+    _s = models.Staff(name="普通用户", dept="信息科", role="handler", active=True)
+    db.add(_s)
+    db.flush()
+_pu = db.query(models.User).filter_by(username="pu").first()
+_pu.staff_id = _s.id
+for _m in models.MODULE_CODES:
+    if not db.query(models.DeptModule).filter_by(dept="信息科", module=_m).first():
+        db.add(models.DeptModule(dept="信息科", module=_m))
+    if not db.query(models.StaffModule).filter_by(staff_id=_s.id, module=_m).first():
+        db.add(models.StaffModule(staff_id=_s.id, module=_m))
+db.commit()
+
 # 建一条 period=none 的定义（不自动生成实例）
 defs.def_create(
     name="权限测试定义", source="", dept="", owner="", type_id="", period="none",

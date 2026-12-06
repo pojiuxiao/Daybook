@@ -58,7 +58,7 @@
           <tbody>
             {% for b in backups %}
             <tr>
-              <td class="title-cell"><code>{{ b.name }}</code></td>
+              <td class="title-cell"><code style="word-break:break-all;">{{ b.name }}</code></td>
               <td class="nowrap">{{ b.created_at | dt }}</td>
               <td>{{ b.size_human }}</td>
               <td class="actions nowrap">

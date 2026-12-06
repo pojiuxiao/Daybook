@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}模块授权 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<style>
+  .grant-wrap { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 980px) { .grant-wrap { grid-template-columns: 1fr; } }
+
+  .grant-side { padding: 0; overflow: hidden; }
+  .grant-side-head { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .grant-dept-list { list-style: none; margin: 0; padding: 6px; max-height: 70vh; overflow: auto; }
+  .grant-dept { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 8px; }
+  .grant-dept + .grant-dept { margin-top: 2px; }
+  .grant-dept.active { background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--info-line); }
+  .grant-dept-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    background: none; border: 0; padding: 7px 8px; text-align: left; cursor: pointer;
+    color: inherit; font: inherit; border-radius: 6px; }
+  .grant-dept-main:hover { background: var(--surface-2); }
+  .grant-dept.active .grant-dept-main:hover { background: transparent; }
+  .gdn { font-weight: 600; font-size: 13.5px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grant-dept.off .gdn { color: var(--text-3); }
+  .gdm { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+  .grant-dept .btn.small { padding: 3px 9px; font-size: 12px; }
+
+  .grant-main { padding: 0; overflow: hidden; }
+  .grant-pane { padding: 14px 16px 16px; }
+  .grant-pane[hidden] { display: none; }
+  .grant-pane-head { display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .grant-pane-head h2 { margin: 0 0 4px; font-size: 16px; }
+  .grant-none { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px;
+    background: var(--warning-bg); border: 1px solid var(--warning-line); color: var(--warning); }
+  .grant-none[hidden] { display: none; }
+
+  .grant-table td { vertical-align: middle; }
+  .grant-badge { display: inline-block; min-width: 38px; text-align: center; padding: 1px 7px;
+    border-radius: 999px; font-size: 11.5px; background: var(--surface-2);
+    border: 1px solid var(--border); color: var(--text-2); margin-right: 8px; }
+  .grant-list { font-size: 12.5px; color: var(--text-2); }
+
+  .grant-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 900;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: rgba(8, 12, 18, .55); }
+  .grant-modal[hidden] { display: none; }
+  .grant-modal-mask { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+  .grant-modal-box { position: relative; width: 100%; max-width: 420px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border-2); box-shadow: 0 18px 50px rgba(0,0,0,.35);
+    display: flex; flex-direction: column; max-height: 82vh; }
+  .grant-modal-head { display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--border); }
+  .grant-modal-head b { font-size: 14.5px; }
+  .grant-x { background: none; border: 0; color: var(--text-3); font-size: 20px; line-height: 1;
+    cursor: pointer; padding: 0 4px; }
+  .grant-x:hover { color: var(--text); }
+  .grant-modal-body { padding: 10px 12px; overflow: auto; }
+  .grant-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 8px;
+    cursor: pointer; border: 1px solid transparent; }
+  .grant-opt:hover { background: var(--surface-2); }
+  .grant-opt.readonly { cursor: default; opacity: .82; }
+  .grant-opt.readonly:hover { background: transparent; }
+  .grant-opt input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; }
+  .grant-opt-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .grant-opt-txt b { font-size: 13.5px; font-weight: 600; }
+  .grant-opt-txt em { font-style: normal; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+  .grant-note { margin: 2px 4px 10px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px;
+    line-height: 1.6; background: var(--info-bg); border: 1px solid var(--info-line); color: var(--text-2); }
+  .grant-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 16px; border-top: 1px solid var(--border); }
+  .grant-modal-foot .hint.ok { color: var(--success); }
+  .grant-modal-foot .hint.bad { color: var(--danger); }
+</style>
+
+<div class="page-head">
+  <div>
+    <h1>模块授权</h1>
+    <div class="sub">
+      左边选科室，右边看这个科室的人。科室和人员各自点「授权」，勾上就存、取消就收回。
+      督办不用单独授权，自动跟随本科室。
+    </div>
+  </div>
+</div>
+
+{% include "admin/_nav.html" %}
+
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+
+<div class="flash info" style="margin-bottom:14px;line-height:1.9;">
+  <b>怎么算生效</b>：管理员 / 特权账号直通；普通账号先看有没有关联人员 —— 没关联就一个模块都不给；
+  关联了再看人员角色：<b>督办</b>＝本科室已开通的全给，<b>办理人</b>＝本科室已开通 ∩ 本人被勾选。
+  两边都开才真的能用，缺一边侧栏就不显示入口。
+</div>
+
+{# 资产仓库科室（2026-12-05）：全院一个，管出入库；其它科室只能申领/报修/报废 #}
+<div class="card" style="padding:13px 15px;margin-bottom:14px;">
+  <form method="post" action="/admin/modules/store"
+        style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap;">
+    <b style="font-size:13.5px;white-space:nowrap;">资产仓库科室</b>
+    <select name="dept" style="flex:1 1 auto;min-width:140px;font-size:12.5px;padding:6px 8px;">
+      <option value="">（不设，只有管理员能做出入库）</option>
+      {% for d in depts %}
+      <option value="{{ d }}" {{ 'selected' if store_dept == d else '' }}>{{ d }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn primary small" type="submit" style="flex:none;">保存</button>
+  </form>
+  <div class="hint" style="font-size:11.5px;color:var(--text-3);margin-top:6px;line-height:1.7;">
+    这个科室的<b>办理人</b>能登记入库/出库/送修/报废处置，<b>督办</b>额外负责审核（确认申领、审批报废）。
+    其它科室（含督办）只能对本院资产提「申领 / 报修 / 报废申请」。
+    {% if store_dept %}当前：<b>{{ store_dept }}</b>{% else %}<b style="color:var(--warning);">还没设置</b>{% endif %}
+  </div>
+</div>
+
+{% if not panels %}
+<div class="card" style="padding:20px;">
+  <div class="hint">还没有科室，先去「人员与科室 → 科室」建一个。</div>
+</div>
+{% else %}
+<div class="grant-wrap">
+  <aside class="card grant-side">
+    <div class="grant-side-head">
+      <b>科室</b>
+      <span class="hint">{{ panels|length }} 个</span>
+    </div>
+    <ul class="grant-dept-list" id="deptList">
+      {% for p in panels %}
+      <li class="grant-dept{{ ' active' if loop.first }}{{ ' off' if not p.active }}"
+          data-dept="{{ p.dept }}" data-count="{{ p.staffs|length }}">
+        <button type="button" class="grant-dept-main" data-switch="{{ p.dept }}">
+          <span class="gdn">{{ p.dept or '未设科室' }}{% if not p.active %} · 停用{% endif %}</span>
+          <span class="gdm">{{ p.granted|length }}/{{ module_total }} 模块 · {{ p.staffs|length }} 人</span>
+        </button>
+        <button type="button" class="btn small grant-open" data-scope="dept" data-key="{{ p.dept }}"
+                data-title="科室：{{ p.dept or '未设科室' }}"
+                data-modules="{{ p.granted|join(',') }}">授权</button>
+      </li>
+      {% endfor %}
+    </ul>
+  </aside>
+
+  <section class="card grant-main">
+    {% for p in panels %}
+    <div class="grant-pane" data-dept="{{ p.dept }}"{% if not loop.first %} hidden{% endif %}>
+      <div class="grant-pane-head">
+        <div>
+          <h2>{{ p.dept or '未设科室' }}</h2>
+          <div class="hint">
+            科室已开通 <b class="grant-dept-count">{{ p.granted|length }}/{{ module_total }}</b> 个模块
+            · {{ p.staffs|length }} 名在职人员
+          </div>
+        </div>
+        <button type="button" class="btn small grant-open" data-scope="dept" data-key="{{ p.dept }}"
+                data-title="科室：{{ p.dept or '未设科室' }}"
+                data-modules="{{ p.granted|join(',') }}">科室授权</button>
+      </div>
+
+      <div class="grant-none"{% if p.granted %} hidden{% endif %}>
+        这个科室还没开通任何业务模块，本科室所有人（含督办）都进不去。点右上角「科室授权」开通。
+      </div>
+
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="grid grant-table">
+          <thead>
+            <tr>
+              <th>人员</th>
+              <th style="width:86px;">角色</th>
+              <th>实际可用模块</th>
+              <th style="width:88px;text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in p.staffs %}
+            <tr class="grant-staff-row" data-dept="{{ p.dept }}" data-staff="{{ s.id }}"
+                data-bydept="{{ 1 if s.by_dept else 0 }}"
+                data-deptmodules="{{ p.granted|join(',') }}">
+              <td class="title-cell">{{ s.name }}</td>
+              <td class="nowrap">{{ s.role_label }}</td>
+              <td>
+                <span class="grant-badge">{{ s.effective|length }}/{{ module_total }}</span>
+                <span class="grant-list">{{ s.effective_labels|join('、') if s.effective_labels else '—' }}</span>
+              </td>
+              <td style="text-align:right;">
+                <button type="button" class="btn small grant-open" data-scope="staff" data-key="{{ s.id }}"
+                        data-title="人员：{{ s.name }}（{{ s.role_label }}）"
+                        data-modules="{{ s.granted|join(',') }}"
+                        data-bydept="{{ 1 if s.by_dept else 0 }}"
+                        data-deptmodules="{{ p.granted|join(',') }}">授权</button>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="hint" style="padding:14px 10px;">该科室暂无在职人员。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+</div>
+{% endif %}
+
+<div class="grant-modal" id="grantModal" hidden>
+  <div class="grant-modal-mask" data-close></div>
+  <div class="grant-modal-box" role="dialog" aria-modal="true">
+    <div class="grant-modal-head">
+      <b id="grantTitle">授权</b>
+      <button type="button" class="grant-x" data-close title="关闭">×</button>
+    </div>
+    <div class="grant-modal-body" id="grantBody"></div>
+    <div class="grant-modal-foot">
+      <span class="hint" id="grantTip">勾选即保存，取消勾选即收回</span>
+      <button type="button" class="btn small" data-close>关闭</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var MODULES = {{ modules_json | tojson }};
+  var TOTAL = {{ module_total }};
+  var modal = document.getElementById('grantModal');
+  var body = document.getElementById('grantBody');
+  var titleEl = document.getElementById('grantTitle');
+  var tipEl = document.getElementById('grantTip');
+  var cur = null;
+
+  function csv(v) { return (v || '').split(',').filter(Boolean); }
+  function labelOf(c) {
+    for (var i = 0; i < MODULES.length; i++) { if (MODULES[i].code === c) return MODULES[i].label; }
+    return c;
+  }
+  function esc(s) {
+    if (window.CSS && CSS.escape) return CSS.escape(s);
+    return String(s).replace(/["\\]/g, '\\$&');
+  }
+
+  function switchDept(dept) {
+    var items = document.querySelectorAll('.grant-dept');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('active', items[i].getAttribute('data-dept') === dept);
+    }
+    var panes = document.querySelectorAll('.grant-pane');
+    for (var j = 0; j < panes.length; j++) {
+      panes[j].hidden = panes[j].getAttribute('data-dept') !== dept;
+    }
+  }
+
+  function setRow(tr, codes, labels) {
+    if (!tr) return;
+    var badge = tr.querySelector('.grant-badge');
+    if (badge) badge.textContent = codes.length + '/' + TOTAL;
+    var lst = tr.querySelector('.grant-list');
+    if (lst) lst.textContent = labels.length ? labels.join('、') : '—';
+  }
+
+  function applyGranted(granted) {
+    if (cur.scope === 'dept') {
+      var key = cur.key;
+      var btns = document.querySelectorAll('.grant-open[data-scope="dept"]');
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].getAttribute('data-key') === key) {
+          btns[i].setAttribute('data-modules', granted.join(','));
+        }
+      }
+      var li = document.querySelector('.grant-dept[data-dept="' + esc(key) + '"]');
+      if (li) {
+        var meta = li.querySelector('.gdm');
+        if (meta) {
+          meta.textContent = granted.length + '/' + TOTAL + ' 模块 · '
+            + (li.getAttribute('data-count') || '0') + ' 人';
+        }
+      }
+      var pane = document.querySelector('.grant-pane[data-dept="' + esc(key) + '"]');
+      if (pane) {
+        var cnt = pane.querySelector('.grant-dept-count');
+        if (cnt) cnt.textContent = granted.length + '/' + TOTAL;
+        var warn = pane.querySelector('.grant-none');
+        if (warn) warn.hidden = granted.length > 0;
+        var rows = pane.querySelectorAll('.grant-staff-row[data-bydept="1"]');
+        for (var k = 0; k < rows.length; k++) {
+          rows[k].setAttribute('data-deptmodules', granted.join(','));
+          setRow(rows[k], granted, granted.map(labelOf));
+          var b = rows[k].querySelector('.grant-open');
+          if (b) b.setAttribute('data-deptmodules', granted.join(','));
+        }
+      }
+    } else {
+      cur.btn.setAttribute('data-modules', granted.join(','));
+      var tr = document.querySelector('.grant-staff-row[data-staff="' + esc(cur.key) + '"]');
+      setRow(tr, granted, granted.map(labelOf));
+    }
+  }
+
+  function save(code, cb) {
+    if (!cur) return;
+    cb.disabled = true;
+    tipEl.textContent = '保存中…';
+    tipEl.className = 'hint';
+    var fd = new FormData();
+    fd.append('scope', cur.scope);
+    fd.append('key', cur.key);
+    fd.append('module', code);
+    fd.append('on', cb.checked ? '1' : '0');
+    fetch('/admin/modules/toggle', { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok || !j.ok) throw new Error(j.msg || ('保存失败（' + r.status + '）'));
+          return j;
+        });
+      })
+      .then(function (j) {
+        applyGranted(j.granted || []);
+        tipEl.textContent = '已保存';
+        tipEl.className = 'hint ok';
+        setTimeout(function () {
+          if (tipEl.textContent === '已保存') {
+            tipEl.textContent = '勾选即保存，取消勾选即收回';
+            tipEl.className = 'hint';
+          }
+        }, 1600);
+      })
+      .catch(function (e) {
+        cb.checked = !cb.checked;
+        tipEl.textContent = e.message || '保存失败';
+        tipEl.className = 'hint bad';
+      })
+      .then(function () { cb.disabled = false; });
+  }
+
+  function openGrant(btn) {
+    cur = {
+      scope: btn.getAttribute('data-scope'),
+      key: btn.getAttribute('data-key'),
+      btn: btn,
+      bydept: btn.getAttribute('data-bydept') === '1'
+    };
+    var own = csv(btn.getAttribute('data-modules'));
+    var deptOn = csv(btn.getAttribute('data-deptmodules'));
+    titleEl.textContent = btn.getAttribute('data-title') || '模块授权';
+    body.innerHTML = '';
+
+    if (cur.bydept) {
+      var note = document.createElement('div');
+      note.className = 'grant-note';
+      note.innerHTML = '此人是<b>科室督办 / 管理员</b>，自动拥有本科室已开通的全部模块，不能单独授权。要调整请改科室授权。';
+      body.appendChild(note);
+    }
+
+    MODULES.forEach(function (m) {
+      var row = document.createElement('label');
+      row.className = 'grant-opt' + (cur.bydept ? ' readonly' : '');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = m.code;
+      cb.checked = cur.bydept ? deptOn.indexOf(m.code) >= 0 : own.indexOf(m.code) >= 0;
+      if (cur.bydept) {
+        cb.disabled = true;
+      } else {
+        cb.addEventListener('change', function () { save(m.code, cb); });
+      }
+      var txt = document.createElement('span');
+      txt.className = 'grant-opt-txt';
+      var b = document.createElement('b');
+      b.textContent = m.label;
+      var em = document.createElement('em');
+      em.textContent = m.desc || '';
+      txt.appendChild(b);
+      txt.appendChild(em);
+      row.appendChild(cb);
+      row.appendChild(txt);
+      body.appendChild(row);
+    });
+
+    tipEl.textContent = cur.bydept ? '只读展示，不可修改' : '勾选即保存，取消勾选即收回';
+    tipEl.className = 'hint';
+    modal.hidden = false;
+  }
+
+  document.addEventListener('click', function (e) {
+    var open = e.target.closest ? e.target.closest('.grant-open') : null;
+    if (open) { e.preventDefault(); e.stopPropagation(); openGrant(open); return; }
+    var close = e.target.closest ? e.target.closest('[data-close]') : null;
+    if (close) { modal.hidden = true; return; }
+    var li = e.target.closest ? e.target.closest('.grant-dept') : null;
+    if (li) { switchDept(li.getAttribute('data-dept')); }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !modal.hidden) modal.hidden = true;
+  });
+})();
+</script>
+{% endblock %}

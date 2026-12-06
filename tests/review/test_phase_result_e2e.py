@@ -275,7 +275,8 @@ def test_routes() -> None:
     check("打印单 → 200", r.status_code == 200, r.status_code)
     check("打印单表头有「办理结果」列", "办理结果" in r.text)
     check("打印单显示办理结果内容", "改口：测算表 v2 已出" in r.text)
-    check("打印单未填结果的显示 —", r.text.count("<td class=\"left\">—</td>") >= 1)
+    # 打印模板的单元格类名是 class="l"（不是 left）—— 断言跟着模板走
+    check("打印单未填结果的显示 —", r.text.count('<td class="l">—</td>') >= 1)
 
     # 非法状态值被拒
     r = client.post(f"/tasks/{tid}/phase/{p1.id}", data={"status": "hacked", "result": ""}, follow_redirects=False)

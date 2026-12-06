@@ -6,6 +6,7 @@
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
   <link rel="stylesheet" href="{{ asset_url('css/theme.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/assets.css') }}">
   <style>
     /* 侧栏「当前登录」卡片（2026-10-24 大杨要求美化）。
        只作用于下列 user-* / logout-link 类，app.css 里原本没有这几个类的定义，
@@ -56,16 +57,23 @@
       width: 124px; height: 124px; border-radius: 6px;
       box-shadow: 0 8px 22px rgba(0, 0, 0, .2); z-index: 30;
     }
-    /* 顶部居中的「未接收来文」小消息条（2026-11-30）：只在本科室有
-       尚未一键导入的来文时出现，颜色走主题变量，四套皮肤都能看清。 */
+    /* 顶部悬浮的「发文待接收」小消息条（2026-12-02 改为 fixed 浮层）：
+       只在本科室有尚未带入成事件的发文时出现。fixed 不占文档流、不把页面挤下来；
+       left 用 50%+104px（侧栏 208px 的一半）相对主内容区居中，滚动时常驻顶层。 */
     .incoming-bar {
+      position: fixed;
+      top: 10px;
+      left: calc(50% + 104px);
+      transform: translateX(-50%);
+      z-index: 1200;
       display: flex; align-items: center; justify-content: center;
-      gap: 10px; width: fit-content; max-width: 100%;
-      margin: -4px auto 14px; padding: 5px 15px;
+      gap: 10px; width: fit-content;
+      max-width: min(560px, calc(100vw - 232px));
+      margin: 0; padding: 7px 16px;
       border: 1px solid var(--warning-line); border-radius: 999px;
       background: var(--warning-bg); color: var(--warning);
       font-size: 12px; line-height: 1.5; text-decoration: none;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, .12), 0 1px 3px rgba(0, 0, 0, .06);
     }
     .incoming-bar:hover { text-decoration: none; filter: brightness(.98); }
     .incoming-bar b { font-size: 13px; }
@@ -74,40 +82,64 @@
       border-radius: 50%; background: currentColor;
     }
     .incoming-latest {
-      max-width: 380px; overflow: hidden; white-space: nowrap;
+      /* 收窄到 160px：fixed 悬浮时右端不会压住页面右上角的「打印清单」按钮 */
+      max-width: 160px; overflow: hidden; white-space: nowrap;
       text-overflow: ellipsis; color: var(--text-2);
     }
     .incoming-go { white-space: nowrap; font-weight: 600; }
+    @media (max-width: 900px) {
+      .incoming-bar { left: 50%; }
+    }
   </style>
 </head>
 <body>
 {% set path = request.url.path %}
 {# 注意：这里的变量名不能用 nav —— 后台各页会把自己的 nav 值（admin/staffs/...）传给模板，
    顶掉它就再也高亮不出当前标签了。 #}
-{% set nav_badge = nav_counts() %}
+{% set nav_badge = nav_counts() if can_use(request, 'tasks') else {'open': 0, 'overdue': 0, 'due_soon': 0} %}
 <div class="layout">
   <aside class="sidebar no-print">
     <div class="brand">任务管理系统<small>公文督办 · 台账打印</small></div>
     <nav class="nav">
+      {# 全站模块授权（2026-12-06）：七个业务入口全部按授权显示。
+         首页 `/` 始终可进（无 tasks 权限时内容是「可用模块」导航），
+         所以第一项在没权限时改叫「工作台」，免得点进去看不到台账还以为坏了。 #}
+      {% if can_use(request, 'tasks') %}
       <a href="/" class="{{ 'active' if path == '/' else '' }}">任务台账</a>
+      {% else %}
+      <a href="/" class="{{ 'active' if path == '/' else '' }}">工作台</a>
+      {% endif %}
+      {% if can_use(request, 'docs') %}
       <a href="/docs" class="{{ 'active' if path == '/docs' or path.startswith('/docs/') else '' }}">事件登记</a>
-      {% if can_issue(request.state.user) %}
+      {% endif %}
+      {% if can_use(request, 'issued') %}
       <a href="/issued" class="{{ 'active' if path.startswith('/issued') else '' }}">发文登记</a>
       {% endif %}
+      {% if can_use(request, 'assets') %}
+      <a href="/assets" class="{{ 'active' if path.startswith('/assets') else '' }}">资产管理</a>
+      {% endif %}
+      {% if can_use(request, 'archive') %}
       <a href="/archive" class="{{ 'active' if path.startswith('/archive') else '' }}">档案库</a>
+      {% endif %}
+      {% if can_use(request, 'defs') %}
       <a href="/defs" class="{{ 'active' if path.startswith('/defs') else '' }}">周期任务定义</a>
+      {% endif %}
+      {% if can_use(request, 'print') %}
       <a href="/print/center" class="{{ 'active' if path.startswith('/print') else '' }}">打印中心</a>
+      {% endif %}
       {% if request.state.user and request.state.user.role != 'user' %}
       <a href="/admin" class="{{ 'active' if path.startswith('/admin') else '' }}">后台管理</a>
       {% endif %}
     </nav>
 
+    {% if can_use(request, 'tasks') %}
     <div class="nav-title">待办提醒</div>
     <div style="padding:0 20px;font-size:12px;color:var(--text-2);line-height:2;">
       <div>在办任务 <b style="float:right">{{ nav_badge.open }}</b></div>
       <div>三日内到期 <b style="float:right;color:var(--warning)">{{ nav_badge.due_soon }}</b></div>
       <div>已逾期 <b style="float:right;color:var(--danger)">{{ nav_badge.overdue }}</b></div>
     </div>
+    {% endif %}
 
     {% if request.state.user %}
     {# 账号若关联了人员，这里显示人员姓名（谁在用这个号），没关联才退回显示名/账号名 #}
@@ -157,15 +189,33 @@
   </aside>
 
   <main class="main">
+    {# 业务模块授权（2026-12-05）：被拦下时回首页提示；普通账号没绑人员时一次性说明 #}
+    {% if request.query_params.get('denied') %}
+    <div class="incoming-bar no-print" style="border-color:var(--warning);color:var(--text-1);">
+      <span class="incoming-dot" style="background:var(--warning);"></span>
+      <span>该模块未对你的账号开放，请联系管理员在「后台 → 模块授权」里开通</span>
+    </div>
+    {% endif %}
+    {% set cu0 = request.state.user %}
+    {% if cu0 and cu0.role == 'user' and not cu0.staff_name %}
+    <div class="incoming-bar no-print" style="border-color:var(--warning);color:var(--text-1);">
+      <span class="incoming-dot" style="background:var(--warning);"></span>
+      <span>当前账号还未关联人员，业务模块暂不可用</span>
+      <span class="incoming-latest">请联系管理员在「后台 → 账号管理」里绑定对应人员</span>
+    </div>
+    {% endif %}
+    {# 发文待接收提醒指向「事件登记」，没有 docs 权限就不显示，免得点进去被拦 #}
+    {% if can_use(request, 'docs') %}
     {% set incoming = pending_issued(request.state.user) %}
     {% if incoming.count %}
-    <a class="incoming-bar no-print" href="/docs/new/from-issued"
-       title="点击去「来文登记」，一键导入生成事件">
+    <a class="incoming-bar no-print" href="/docs/new"
+       title="点击去「新增事件」，从待接收发文带入生成事件">
       <span class="incoming-dot"></span>
-      <span>有 <b>{{ incoming.count }}</b> 条来文未接收</span>
+      <span>有 <b>{{ incoming.count }}</b> 份发文待接收</span>
       <span class="incoming-latest">最新：{{ incoming.latest }}</span>
       <span class="incoming-go">去接收 →</span>
     </a>
+    {% endif %}
     {% endif %}
     {% block content %}{% endblock %}
   </main>

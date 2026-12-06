@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 import app.database as dbmod
 import app.main as main_mod
 from app.auth import hash_password
-from app.models import Department, IncomingDoc, Task, User
+from app.models import Department, IncomingDoc, Staff, Task, User
 
 TMP = Path(tempfile.mkdtemp(prefix="wb_private_"))
 DB_FILE = TMP / "test.db"
@@ -44,17 +44,38 @@ def seed(db):
     if db.query(Department).filter_by(name="医保办").first() is None:
         db.add(Department(name="医保办", sort=0))
 
-    def user(uname, role):
+    def staff(name):
+        s = db.query(Staff).filter_by(name=name).first()
+        if s is None:
+            s = Staff(name=name, dept="信息科", role="handler")
+            db.add(s)
+            db.flush()
+        return s
+
+    def user(uname, role, staff_obj=None):
         if db.query(User).filter_by(username=uname).first() is None:
             db.add(User(username=uname, display_name=uname, role=role,
-                       password_hash=hash_password("test123")))
+                       password_hash=hash_password("test123"),
+                       staff_id=(staff_obj.id if staff_obj else None)))
         return db.query(User).filter_by(username=uname).first()
 
-    user("alice", "user")    # 登记人 / 私密事件创建者
-    user("bob", "user")      # 被指定可见的普通用户（不同科室视角）
-    user("carol", "user")    # 完全无关的普通用户
+    # 2026-12-06 全站模块授权后，普通账号必须绑人员才可能有模块权限
+    # （本用例测的是私密事件可见性，模块授权一律放行，否则 /docs 先被拦）
+    user("alice", "user", staff("alice"))    # 登记人 / 私密事件创建者
+    user("bob", "user", staff("bob"))        # 被指定可见的普通用户（不同科室视角）
+    user("carol", "user", staff("carol"))    # 完全无关的普通用户
     user("admin_user", "admin")
     user("priv_user", "privileged")
+    db.flush()
+
+    from app.models import MODULE_CODES, DeptModule, StaffModule
+
+    for m in MODULE_CODES:
+        if db.query(DeptModule).filter_by(dept="信息科", module=m).first() is None:
+            db.add(DeptModule(dept="信息科", module=m))
+        for s in db.query(Staff).all():
+            if db.query(StaffModule).filter_by(staff_id=s.id, module=m).first() is None:
+                db.add(StaffModule(staff_id=s.id, module=m))
     db.flush()
 
     # 私密事件：alice 创建，指定 bob 可见

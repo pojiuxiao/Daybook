@@ -1,12 +1,20 @@
 """佐证附件（真实文件上传）端到端验证。自造数据、结束自清。
 
-需先启动服务（8020）。用法：
+需先启动服务（8020），并提供一个真实登录账号（2026-12-06 起全站模块授权，
+裸请求会被模块守卫 303 到登录页，必须带会话）：
+
+    set TASK_TEST_USER=你的账号
+    set TASK_TEST_PASS=你的密码
     python tests/review/test_task_files_e2e.py
+
+没给账号就打印 SKIP 直接退出（不假装通过）。
 """
 import http.client
+import os
 import sys
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -15,7 +23,38 @@ from app.models import Task, TaskAttachment, TaskFile  # noqa: E402
 from app.services import archive  # noqa: E402
 
 HOST, PORT = "127.0.0.1", 8020
+COOKIE = ""
 fails: list[str] = []
+
+
+def _headers(extra: dict | None = None) -> dict:
+    h = dict(extra or {})
+    if COOKIE:
+        h["Cookie"] = COOKIE
+    return h
+
+
+def login() -> None:
+    """拿一个登录会话；没配账号就跳过整脚本。"""
+    global COOKIE
+    u = os.environ.get("TASK_TEST_USER", "")
+    p = os.environ.get("TASK_TEST_PASS", "")
+    if not (u and p):
+        print("SKIP: 未设置 TASK_TEST_USER / TASK_TEST_PASS（本脚本连真实服务，需要登录会话）")
+        sys.exit(0)
+    data = urlencode({"username": u, "password": p}).encode()
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn.request("POST", "/login", body=data,
+                 headers={"Content-Type": "application/x-www-form-urlencoded",
+                          "Content-Length": str(len(data))})
+    r = conn.getresponse()
+    sc = r.getheader("set-cookie") or ""
+    r.read()
+    conn.close()
+    if not sc:
+        print("SKIP: 登录失败，请检查 TASK_TEST_USER / TASK_TEST_PASS")
+        sys.exit(0)
+    COOKIE = sc.split(";")[0]
 
 
 def check(name, cond, extra=""):
@@ -45,8 +84,8 @@ def post_multipart(path, fields, files):
     conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
     conn.request(
         "POST", path, body=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
-                 "Content-Length": str(len(body))},
+        headers=_headers({"Content-Type": f"multipart/form-data; boundary={boundary}",
+                          "Content-Length": str(len(body))}),
     )
     r = conn.getresponse()
     loc = r.getheader("Location")
@@ -56,12 +95,11 @@ def post_multipart(path, fields, files):
 
 
 def post_form(path, fields):
-    from urllib.parse import urlencode
     data = urlencode(fields).encode()
     conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
     conn.request("POST", path, body=data,
-                 headers={"Content-Type": "application/x-www-form-urlencoded",
-                          "Content-Length": str(len(data))})
+                 headers=_headers({"Content-Type": "application/x-www-form-urlencoded",
+                                   "Content-Length": str(len(data))}))
     r = conn.getresponse()
     loc = r.getheader("Location")
     r.read()
@@ -71,7 +109,7 @@ def post_form(path, fields):
 
 def get(path):
     conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
-    conn.request("GET", path)
+    conn.request("GET", path, headers=_headers())
     r = conn.getresponse()
     body = r.read()
     conn.close()
@@ -79,6 +117,7 @@ def get(path):
 
 
 # ---------------------------------------------------------------- 造数据
+login()          # 先拿会话，没有账号会直接 SKIP 退出
 db = SessionLocal()
 tag = uuid.uuid4().hex[:6]
 task = Task(code=f"RW-E2E-{tag}", title=f"佐证附件验证-{tag}", status="doing",

@@ -70,6 +70,19 @@ def seed(db):
     user("info_user", "user", s_info)
     user("admin_user", "admin", None)
     user("priv_user", "privileged", None)
+
+    # 2026-12-06 全站模块授权：测试库不跑迁移，这里按 m_0020 口径全开
+    # （所有科室 × 所有模块、所有人员 × 所有模块），否则普通用户连首页都会被降级。
+    from app.models import MODULE_CODES, DeptModule, StaffModule
+
+    for d in db.query(Department).all():
+        for m in MODULE_CODES:
+            if db.query(DeptModule).filter_by(dept=d.name, module=m).first() is None:
+                db.add(DeptModule(dept=d.name, module=m))
+    for s in db.query(Staff).all():
+        for m in MODULE_CODES:
+            if db.query(StaffModule).filter_by(staff_id=s.id, module=m).first() is None:
+                db.add(StaffModule(staff_id=s.id, module=m))
     db.commit()
 
 

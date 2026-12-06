@@ -18,9 +18,10 @@ from app import APP_NAME, __version__
 from app.config import ARCHIVE_DIR
 from app.auth import AuthRedirect, COOKIE_NAME, read_session
 from app.database import SessionLocal, init_db
-from app.models import PERM_CODES, User, UserPerm, normalize_perms
+from app.models import PERM_CODES, Setting, User, UserPerm, normalize_perms
 from app.routers import archive as archive_router
-from app.routers import admin, auth as auth_router, defs, docs, issued, me as me_router, print_views, tasks
+from app.routers import admin, assets as assets_router, auth as auth_router, defs, docs, issued, me as me_router, print_views, tasks
+from app.services import perm_service
 from app.templating import STATIC_DIR
 
 
@@ -80,12 +81,14 @@ async def auth_middleware(request: Request, call_next):
         request.state.uid = read_session(request.cookies.get(COOKIE_NAME))
         request.state.user = None
         request.state.perms = set()
+        request.state.modules = set()
         return await call_next(request)
 
     uid = read_session(request.cookies.get(COOKIE_NAME))
     request.state.uid = uid
     request.state.user = None
     request.state.perms = set()
+    request.state.modules = set()
     if uid is None:
         return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
 
@@ -102,6 +105,11 @@ async def auth_middleware(request: Request, call_next):
         if not u:
             # cookie 指向已删除/停用用户，按未登录处理
             return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
+        # 资产仓库科室（2026-12-05）：全院一个「管理科室」，出入库/送修/报废处置归它，
+        # 其它科室只能申领、报修、报废申请。这里一次读出并写进快照，模板与路由都读快照，
+        # 避免每处都去查 settings（asset_service 的权限函数也只认快照里的 is_store）。
+        store_row = db.query(Setting).filter(Setting.key == "asset_store_dept").first()
+        store_dept = (store_row.value if store_row else "").strip()
         request.state.user = {
             "id": u.id,
             "username": u.username,
@@ -109,12 +117,16 @@ async def auth_middleware(request: Request, call_next):
             "role": u.role,
             # 关联人员（2026-10-26）：有就显示人员姓名，没有就退回显示名。
             # 这里取的是快照值，模板里不再访问 ORM，session 关闭后也不会出错。
+            "staff_id": u.staff_id,
             "staff_name": u.staff_name,
             "dept": u.dept,
             # 个人 UI 主题偏好（2026-11-04）：default / dark / medical，模板据此加 data-theme
             "theme": u.theme or "default",
             # 关联人员角色（handler/supervisor/admin）：严审模式据此判断"是不是科室督办人"
             "staff_role": (u.staff.role if u.staff else ""),
+            # 资产仓库科室：配置的科室名 + 本人是否属于该科室（管理员另有 is_manager 兜底）
+            "store_dept": store_dept,
+            "is_store": bool(store_dept) and (u.dept or "").strip() == store_dept,
         }
         if u.role == "admin":
             request.state.perms = set(PERM_CODES)
@@ -125,6 +137,9 @@ async def auth_middleware(request: Request, call_next):
             )
         else:
             request.state.perms = set()
+        # 业务模块授权（2026-12-05）：科室开没开 × 人员被点到没有，一次算清放进 state，
+        # 模板 can_use() / 路由 require_module() 都读它，避免一个页面查十几次库。
+        request.state.modules = perm_service.allowed_modules(db, request.state.user)
         # 后台入口闸门：普通用户禁止进入任何 /admin 路径（细粒度模块权限仍由各路由
         # 的 require_perm / require_admin 再判）。放在中间件，避免依赖 router 级依赖
         # 的短路行为差异。
@@ -137,9 +152,11 @@ async def auth_middleware(request: Request, call_next):
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+app.include_router(tasks.home_router)   # 首页 `/` 不挂模块守卫（无权限用户落脚点）
 app.include_router(tasks.router)
 app.include_router(docs.router)
 app.include_router(issued.router)
+app.include_router(assets_router.router)
 app.include_router(archive_router.router)
 app.include_router(defs.router)
 app.include_router(print_views.router)

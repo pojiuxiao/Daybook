@@ -71,6 +71,24 @@ db.add_all([
     User(username="u_cw", display_name="财务科用户", password_hash=hash_password("admin123"), role="user", staff_id=3, active=True),
 ])
 db.commit()
+
+# 业务模块授权（2026-12-05）：发文权限从 departments.can_issue 改成「科室开通 ∩ 人员被授权」。
+# 测试库不走迁移，这里手工复刻正式库 m_0019 的初始化口径：只有信息科（原 can_issue=1）开 issued。
+from app.models import DeptModule, StaffModule  # noqa: E402
+
+db.add_all([
+    DeptModule(dept="信息科", module="issued"),
+    StaffModule(staff_id=2, module="issued"),   # 李四（信息科办理人）
+])
+# 2026-12-06 全站授权：其余五个模块按 m_0020 口径全开（等价升级前「登录即可用」），
+# 否则本用例里 /docs 这类页面会被新守卫拦掉，跟发文权限无关的断言会一起红。
+for _d in ("医保办", "信息科", "财务科"):
+    for _m in ("tasks", "docs", "archive", "defs", "print"):
+        db.add(DeptModule(dept=_d, module=_m))
+for _sid in (1, 2, 3):
+    for _m in ("tasks", "docs", "archive", "defs", "print"):
+        db.add(StaffModule(staff_id=_sid, module=_m))
+db.commit()
 db.close()
 
 client = TestClient(main_mod.app)
@@ -140,14 +158,14 @@ db.close()
 # ---- 3b. 顶部「未接收来文」消息条：按接收科室分开算 ----
 r = yb.get("/", follow_redirects=False)
 check("医保办首页提示1条未接收来文",
-      r.status_code == 200 and "有 <b>1</b> 条来文未接收" in r.text
+      r.status_code == 200 and "有 <b>1</b> 份发文待接收" in r.text
       and "关于开展医保基金检查的通知" in r.text, str(r.status_code))
 r = cw.get("/", follow_redirects=False)
-check("财务科首页同样提示1条", r.status_code == 200 and "有 <b>1</b> 条来文未接收" in r.text, str(r.status_code))
+check("财务科首页同样提示1条", r.status_code == 200 and "有 <b>1</b> 份发文待接收" in r.text, str(r.status_code))
 r = xx.get("/", follow_redirects=False)
-check("发文科室自己未被列为接收方时不提示", r.status_code == 200 and "条来文未接收" not in r.text, str(r.status_code))
+check("发文科室自己未被列为接收方时不提示", r.status_code == 200 and "份发文待接收" not in r.text, str(r.status_code))
 r = admin.get("/", follow_redirects=False)
-check("管理员未绑定科室时看到全局待接收", r.status_code == 200 and "有 <b>1</b> 条来文未接收" in r.text, str(r.status_code))
+check("管理员未绑定科室时看到全局待接收", r.status_code == 200 and "有 <b>1</b> 份发文待接收" in r.text, str(r.status_code))
 r = yb.get(f"/docs/new/from-issued?issued_id={iid}", follow_redirects=False)
 check("来文列表标出未接收且提交带回执科室",
       r.status_code == 200 and "未接收" in r.text and 'name="receive_dept"' in r.text, str(r.status_code))
@@ -168,6 +186,11 @@ db = dbmod.SessionLocal()
 db.add(Department(name="审计科", sort=4, active=True, can_issue=False))
 db.add(Staff(name="赵六", dept="审计科", role="handler", active=True))
 db.add(User(username="u_sj", display_name="审计科用户", password_hash=hash_password("admin123"), role="user", staff_id=4, active=True))
+# 审计科也要能进事件登记（本段测的是「非接收科室看不到来文」，不是模块权限）
+db.add_all([
+    DeptModule(dept="审计科", module="docs"),
+    StaffModule(staff_id=4, module="docs"),
+])
 db.commit()
 db.close()
 sj = login("u_sj")
@@ -208,13 +231,13 @@ db.close()
 
 # 导入后：医保办提醒消失，财务科还在；列表里对医保办显示「已接收」
 r = yb.get("/", follow_redirects=False)
-check("医保办接收后不再提示", r.status_code == 200 and "条来文未接收" not in r.text, str(r.status_code))
+check("医保办接收后不再提示", r.status_code == 200 and "份发文待接收" not in r.text, str(r.status_code))
 r = cw.get("/", follow_redirects=False)
-check("财务科未接收仍提示", r.status_code == 200 and "有 <b>1</b> 条来文未接收" in r.text, str(r.status_code))
+check("财务科未接收仍提示", r.status_code == 200 and "有 <b>1</b> 份发文待接收" in r.text, str(r.status_code))
 r = yb.get(f"/docs/new/from-issued?issued_id={iid}", follow_redirects=False)
 check("来文列表标出已接收", r.status_code == 200 and "已接收" in r.text, str(r.status_code))
 r = sj.get("/", follow_redirects=False)
-check("非接收科室始终无提示", r.status_code == 200 and "条来文未接收" not in r.text, str(r.status_code))
+check("非接收科室始终无提示", r.status_code == 200 and "份发文待接收" not in r.text, str(r.status_code))
 
 # ---- 6. 权限拦截：非接收科室不能导入 ----
 r = sj.post("/docs/new/from-issued", data={

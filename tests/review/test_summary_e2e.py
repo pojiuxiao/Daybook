@@ -80,6 +80,17 @@ tasks = [
 ]
 db.add_all(tasks)
 db.commit()
+
+# 2026-12-06 全站模块授权：测试库不跑迁移，按 m_0020 口径全开（否则普通用户首页降级、打印稿被拦）
+from app.models import MODULE_CODES, DeptModule, StaffModule  # noqa: E402
+
+for _d in ("医保办", "信息科"):
+    for _m in MODULE_CODES:
+        db.add(DeptModule(dept=_d, module=_m))
+for _sid in (1, 2, 3):
+    for _m in MODULE_CODES:
+        db.add(StaffModule(staff_id=_sid, module=_m))
+db.commit()
 db.close()
 
 client = TestClient(main_mod.app)

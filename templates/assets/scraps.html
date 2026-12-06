@@ -1,0 +1,78 @@
+{% extends "assets/_shell.html" %}
+{% from "assets/_macros.html" import i, pill, money %}
+
+{% block asset_body %}
+<section class="metric-strip" aria-label="报废指标">
+  <div class="metric"><span>待审批</span><strong>{{ metrics.pending }}<small>单</small></strong><em class="warn">等待管理员审批</em></div>
+  <div class="metric"><span>待处置</span><strong>{{ metrics.todo }}<small>单</small></strong><em>审批通过，等待处置</em></div>
+  <div class="metric"><span>待处置原值</span><strong>{{ '{:,.0f}'.format(metrics.todo_value) }}<small>元</small></strong><em>仅统计待处置资产</em></div>
+  <div class="metric"><span>累计处置</span><strong>{{ metrics.done }}<small>单</small></strong><em class="up">已完成报废流程</em></div>
+</section>
+
+<section class="panel records-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      <span class="panel-idx">01</span>
+      <div><h2>申请列表</h2><p>共 {{ rows|length }} 单 · 按申请时间倒序</p></div>
+    </div>
+    <div class="search">
+      {{ i('search', 13) }}
+      <input id="scrapSearch" type="search" placeholder="搜索单号 / 资产 / 申请人" aria-label="搜索报废申请">
+    </div>
+  </div>
+  <div class="chip-row" id="scrapChips">
+    <button class="chip active" type="button" data-filter="all">全部 <em>{{ rows|length }}</em></button>
+    <button class="chip" type="button" data-filter="pending">待审批</button>
+    <button class="chip" type="button" data-filter="approved">待处置</button>
+    <button class="chip" type="button" data-filter="disposed">已处置</button>
+    <button class="chip" type="button" data-filter="rejected">已驳回</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:110px">申请单</th>
+          <th>资产</th>
+          <th style="width:230px">报废原因</th>
+          <th style="width:82px" class="hide-md">申请人</th>
+          <th style="width:92px" class="hide-md">原值</th>
+          <th style="width:96px" class="hide-sm">申请日期</th>
+          <th style="width:130px">流程</th>
+          <th style="width:82px">状态</th>
+          <th style="width:34px" aria-label="详情"></th>
+        </tr>
+      </thead>
+      <tbody id="scrapRows">
+        {% for r in rows %}
+        <tr data-status="{{ r.status }}"
+            data-drawer-url="/assets/scraps/{{ r.id }}/drawer"
+            data-search="{{ (r.code ~ ' ' ~ r.asset_name ~ ' ' ~ r.asset_code ~ ' ' ~ r.reason ~ ' ' ~ r.applicant) | lower }}">
+          <td class="code">{{ r.code }}</td>
+          <td>
+            <span class="cell-main">{{ r.asset_name }}</span>
+            <span class="cell-sub">{{ r.asset_code }}</span>
+          </td>
+          <td class="fault">{{ r.reason }}</td>
+          <td class="hide-md">{{ r.applicant }}</td>
+          <td class="mono hide-md">{{ money(r.value) }}</td>
+          <td class="mono hide-sm">{{ r.date.strftime('%Y-%m-%d') if r.date else '—' }}</td>
+          <td>
+            <span class="steps">
+              <b class="on">申请</b>
+              <b class="{{ 'on' if r.status in ('approved', 'disposed') else '' }}">审批</b>
+              <b class="{{ 'on' if r.status == 'disposed' else '' }}">处置</b>
+            </span>
+          </td>
+          <td>{{ pill(r.status, r.status_label) }}</td>
+          <td class="row-go">{{ i('chevron', 13) }}</td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}
+        <tr><td colspan="9"><div class="empty">{{ i('trash', 26) }}<p>还没有报废申请</p><p class="hint">点右上「提交报废申请」开始</p></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot"><span>共 {{ rows|length }} 单</span><span>流程：申请 → 审批 → 处置</span></div>
+</section>
+{% endblock %}

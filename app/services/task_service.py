@@ -1097,14 +1097,56 @@ def task_detail(db: Session, task: Task) -> dict:
     }
 
 
-def add_attachments(db: Session, task: Task, names: list[str]) -> None:
-    """追加佐证材料清单项。"""
+def add_attachments(db: Session, task: Task, names: list[str], required: bool = False) -> None:
+    """追加佐证材料清单项（默认选交，兼容旧调用）。"""
     for name in names:
         name = (name or "").strip()
         if not name:
             continue
-        db.add(TaskAttachment(task_id=task.id, name=name, status="pending"))
+        db.add(TaskAttachment(task_id=task.id, name=name, status="pending", required=required))
     db.commit()
+
+
+def add_deliverables(db: Session, task: Task, items: list[dict]) -> None:
+    """按拆解时配置的交付物清单建材料项，带是否必交标记。
+
+    items: [{"name": str, "required": bool}, ...]；空名跳过，最多 50 项防呆。
+    不 commit —— 由调用方（拆解整批）统一提交，保证整批一致性。
+    """
+    for item in items[:50]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        db.add(
+            TaskAttachment(
+                task_id=task.id,
+                name=name[:200],
+                status="pending",
+                required=bool(item.get("required")),
+            )
+        )
+
+
+def missing_required(db: Session, task: Task) -> list[str]:
+    """办结前检查：返回还没有上传佐证的必交交付物名称。
+
+    判定口径与归档闸一致：以**真实附件**为准，手工「标记已交」不算
+    （否则必交项可以点一下按钮就蒙混过关）。
+    """
+    ids = [a.id for a in (task.attachments or []) if a.required]
+    if not ids:
+        return []
+    linked = {
+        r[0]
+        for r in db.query(TaskAttachment.id)
+        .join(TaskAttachment.files)
+        .filter(TaskAttachment.id.in_(ids))
+        .distinct()
+        .all()
+    }
+    return [a.name for a in task.attachments if a.required and a.id not in linked]
 
 
 def sync_attachment_status(db: Session, att: TaskAttachment) -> None:

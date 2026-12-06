@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "assets/_macros.html" import i %}
+{% block title %}{{ '编辑资产' if row else '新增资产' }} · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="asset-app asset-form-page">
+  <header class="page-head">
+    <div class="page-head-main">
+      <p class="eyebrow">ASSET LEDGER <em>/</em> {{ 'EDIT' if row else 'NEW' }}</p>
+      <h1 class="page-title">{{ '编辑资产' if row else '新增资产' }}</h1>
+      <p class="lede">带 * 为必填。编号留空自动生成；已有编号不重复即可手工指定。</p>
+    </div>
+    <div class="quick-actions">
+      <a class="btn" href="{{ '/assets?open=' ~ row.id if row else '/assets' }}">返回</a>
+    </div>
+  </header>
+
+  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+
+  <form class="panel asset-form" method="post" action="{{ '/assets/' ~ row.id ~ '/edit' if row else '/assets/new' }}">
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-idx">01</span>
+        <div><h2>资产信息</h2><p>一物一编号，建档后由单据驱动状态</p></div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <label class="field">
+        <span>资产名称 *</span>
+        <input name="name" required value="{{ row.name if row else '' }}" placeholder="如：联想 ThinkCentre M720q">
+      </label>
+      <label class="field">
+        <span>资产编号</span>
+        <input name="code" value="{{ row.code if row else '' }}" placeholder="留空自动生成 · {{ code_preview }}">
+      </label>
+      <label class="field">
+        <span>分类</span>
+        <input name="category" list="category-list" value="{{ row.category if row else '' }}" placeholder="如：台式计算机">
+        <datalist id="category-list">
+          {% for c in categories %}<option value="{{ c.label }}">{% endfor %}
+        </datalist>
+      </label>
+      <label class="field">
+        <span>归属科室</span>
+        <input name="dept" list="dept-list" value="{{ row.dept if row else default_dept }}" placeholder="如：信息科">
+        <datalist id="dept-list">
+          {% for d in depts %}<option value="{{ d }}">{% endfor %}
+        </datalist>
+      </label>
+      <label class="field">
+        <span>品牌</span>
+        <input name="brand" value="{{ row.brand if row else '' }}">
+      </label>
+      <label class="field">
+        <span>型号</span>
+        <input name="model" value="{{ row.model if row else '' }}">
+      </label>
+      <label class="field">
+        <span>序列号</span>
+        <input name="sn" value="{{ row.sn if row else '' }}">
+      </label>
+      <label class="field">
+        <span>规格配置</span>
+        <input name="spec" value="{{ row.spec if row else '' }}" placeholder="如：i5/8G/256G">
+      </label>
+      <label class="field">
+        <span>购置日期</span>
+        <input type="date" name="purchase_date" value="{{ row.purchase_date.isoformat() if row and row.purchase_date else '' }}">
+      </label>
+      <label class="field">
+        <span>购置金额（元）</span>
+        <input name="purchase_price" value="{{ row.purchase_price if row else '' }}" placeholder="如：4500">
+      </label>
+      <label class="field">
+        <span>供应商</span>
+        <input name="supplier" value="{{ row.supplier if row else '' }}">
+      </label>
+      <label class="field">
+        <span>质保到期</span>
+        <input type="date" name="warranty_until" value="{{ row.warranty_until.isoformat() if row and row.warranty_until else '' }}">
+      </label>
+      <label class="field">
+        <span>存放位置</span>
+        <input name="location" value="{{ row.location if row else '' }}" placeholder="如：1F 机房 · R-01">
+      </label>
+      <label class="field">
+        <span>IP 地址</span>
+        <input name="ip" value="{{ row.ip if row else '' }}" placeholder="网络设备填写">
+      </label>
+      <label class="field">
+        <span>MAC 地址</span>
+        <input name="mac" value="{{ row.mac if row else '' }}" placeholder="可选">
+      </label>
+      <label class="field full">
+        <span>备注</span>
+        <textarea name="remark" rows="2">{{ row.remark if row else '' }}</textarea>
+      </label>
+      {% if not row %}
+      <label class="field full checkbox-field">
+        <input type="checkbox" name="in_stock" value="1" checked>
+        <span>建档同时入库（状态直接为「闲置」，并生成一张采购入库单）</span>
+      </label>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" type="submit">{{ '保存修改' if row else '确认建档' }}</button>
+      <a class="btn ghost" href="{{ '/assets?open=' ~ row.id if row else '/assets' }}">取消</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

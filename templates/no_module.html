@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}可用模块 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+{# 首页降级页（2026-12-06 全站模块授权）：
+   没有「任务台账」权限的人进首页时看到这个，而不是台账数据，也不会被 303 弹来弹去。 #}
+<style>
+  .nm-wrap { max-width: 720px; }
+  .nm-head { margin-bottom: 18px; }
+  .nm-head h1 { margin: 0 0 6px; font-size: 20px; }
+  .nm-head p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.8; }
+  .nm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  .nm-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px;
+    border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
+    color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+  .nm-card:hover { border-color: var(--info-line); transform: translateY(-1px); }
+  .nm-card b { font-size: 14px; font-weight: 600; }
+  .nm-card span { font-size: 12px; color: var(--text-3); line-height: 1.6; }
+  .nm-empty { padding: 16px; border-radius: 10px; font-size: 13px; line-height: 1.9;
+    background: var(--warning-bg); border: 1px solid var(--warning-line); color: var(--text-1); }
+</style>
+
+<div class="nm-wrap">
+  <div class="nm-head">
+    <h1>可用模块</h1>
+    <p>当前账号没有「任务台账」权限，下面是你可以进入的模块。</p>
+  </div>
+
+  {% if mods %}
+  <div class="nm-grid">
+    {% for m in mods %}
+    <a class="nm-card" href="{{ m.path }}">
+      <b>{{ m.label }}</b>
+      <span>进入 {{ m.label }} →</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="nm-empty">
+    {% if no_staff %}
+      当前账号还没有关联人员，所以没有任何业务模块可用。<br>
+      请联系管理员在「后台 → 账号管理」里把账号绑定到对应人员。
+    {% else %}
+      当前账号还没有被开通任何业务模块。<br>
+      请联系管理员在「后台 → 模块授权」里为你的科室和本人开通。
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

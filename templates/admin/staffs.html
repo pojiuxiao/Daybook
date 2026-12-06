@@ -1,5 +1,8 @@
 {#  人员与科室（2026-10-26 合并）：一个页面两个标签，权限点也合并成 staffs。
-    科室面板抽到 admin/_depts_panel.html，老地址 /admin/depts 由路由 303 跳过来。 #}
+    科室面板抽到 admin/_depts_panel.html，老地址 /admin/depts 由路由 303 跳过来。
+
+    2026-12-05 大杨要求：人员表也改成「查看态」，点「编辑」才出现输入框，
+    保存/取消再回到查看态（取消把改了一半的值还原）。 #}
 {% extends "base.html" %}
 {% block title %}人员与科室 · {{ APP_NAME }}{% endblock %}
 
@@ -74,7 +77,7 @@
             {% if dept == '__none__' %}未指定科室
             {% elif dept %}{{ dept }}
             {% else %}全部人员{% endif %}
-            <span class="hint" style="font-weight:400;">{{ rows | length }} 人{% if kw %}（搜「{{ kw }}」）{% endif %}</span>
+            <span class="hint" style="font-weight:400;">{{ rows | length }} 人{% if kw %}（搜「{{ kw }}」）{% endif %} · 点「编辑」改资料</span>
           </h2>
           <div class="head-tools">
             <form method="get" action="/admin/staffs" class="tree-search">
@@ -129,35 +132,52 @@
                 <th class="col-acct" style="width:90px;">登录账号</th>
                 <th class="col-refs" style="width:136px;">办理痕迹</th>
                 <th style="width:50px;">状态</th>
-                <th style="width:170px;">操作</th>
+                <th style="width:176px;">操作</th>
               </tr>
             </thead>
             <tbody>
               {% for r in rows %}
-              <tr id="row-{{ r.staff.id }}"
+              <tr id="row-{{ r.staff.id }}" data-row-edit="staff-{{ r.staff.id }}"
                   class="{{ 'row-off' if not r.staff.active else '' }} {{ 'row-sel' if sel == r.staff.id else '' }}">
                 <td>
-                  <input type="text" name="name" form="staff-{{ r.staff.id }}" value="{{ r.staff.name }}" required
-                         style="font-size:12.5px;padding:5px 7px;min-width:72px;width:100%;">
+                  <span class="cell-text">{{ r.staff.name }}</span>
+                  <div class="cell-edit name-cell">
+                    <input type="text" name="name" form="staff-{{ r.staff.id }}" value="{{ r.staff.name }}" required>
+                    <label class="tag-line sync-lbl"
+                           title="改名后历史任务/阶段/周期定义里还是旧名字，勾上就一起改掉">
+                      <input type="checkbox" name="sync_history" value="1" form="staff-{{ r.staff.id }}"
+                             style="width:auto;">
+                      <span>同步历史</span>
+                    </label>
+                  </div>
                 </td>
                 <td>
-                  <select name="dept" form="staff-{{ r.staff.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
-                    <option value="">（未指定）</option>
-                    {% for d in all_depts %}
-                    <option value="{{ d }}" {{ 'selected' if r.staff.dept == d else '' }}>{{ d }}</option>
-                    {% endfor %}
-                  </select>
+                  <span class="cell-text">{{ r.staff.dept or '未指定' }}</span>
+                  <div class="cell-edit">
+                    <select name="dept" form="staff-{{ r.staff.id }}">
+                      <option value="">（未指定）</option>
+                      {% for d in all_depts %}
+                      <option value="{{ d }}" {{ 'selected' if r.staff.dept == d else '' }}>{{ d }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
                 </td>
                 <td>
-                  <select name="role" form="staff-{{ r.staff.id }}" style="font-size:12.5px;padding:5px 7px;width:100%;">
-                    {% for code, label in roles %}
-                    <option value="{{ code }}" {{ 'selected' if r.staff.role == code else '' }}>{{ label }}</option>
-                    {% endfor %}
-                  </select>
+                  <span class="cell-text">{{ role_labels.get(r.staff.role, r.staff.role) }}</span>
+                  <div class="cell-edit">
+                    <select name="role" form="staff-{{ r.staff.id }}">
+                      {% for code, label in roles %}
+                      <option value="{{ code }}" {{ 'selected' if r.staff.role == code else '' }}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
                 </td>
                 <td class="col-phone">
-                  <input type="text" name="phone" form="staff-{{ r.staff.id }}" value="{{ r.staff.phone }}" placeholder="选填"
-                         style="font-size:12.5px;padding:5px 7px;width:100%;">
+                  <span class="cell-text">{{ r.staff.phone or '—' }}</span>
+                  <div class="cell-edit">
+                    <input type="text" name="phone" form="staff-{{ r.staff.id }}" value="{{ r.staff.phone }}"
+                           placeholder="选填">
+                  </div>
                 </td>
                 <td class="col-acct" style="font-size:12px;">
                   {% set acct = staff_accounts.get(r.staff.id) %}
@@ -181,31 +201,29 @@
                     <span class="tag muted" style="font-size:11px;">已停用</span>
                   {% endif %}
                 </td>
-                <td class="actions nowrap">
-                  <label class="sync-lbl tag-line"
-                         style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:6px;"
-                         title="改名后历史任务/阶段/周期定义里还是旧名字，勾上就一起改掉">
-                    <input type="checkbox" name="sync_history" value="1" form="staff-{{ r.staff.id }}" style="width:auto;">
-                    <span>同步历史</span>
-                  </label>
-                  <button class="btn small" type="submit" form="staff-{{ r.staff.id }}">保存</button>
-                  <form method="post" action="/admin/staffs/{{ r.staff.id }}/toggle" style="display:inline;">
-                    <input type="hidden" name="back_dept" value="{{ dept }}">
-                    <input type="hidden" name="back_kw" value="{{ kw }}">
-                    <input type="hidden" name="back_sel" value="{{ sel }}">
-                    <button class="btn small" type="submit">{{ '停用' if r.staff.active else '启用' }}</button>
-                  </form>
-                  {% if r.refs.total %}
-                  <button class="btn small" type="button" disabled
-                          title="已有 {{ r.refs.total }} 条办理痕迹，不能删除。请改用「停用」。">删除</button>
-                  {% else %}
-                  <form method="post" action="/admin/staffs/{{ r.staff.id }}/delete" style="display:inline;"
-                        onsubmit="return confirm('确认删除「{{ r.staff.name }}」？他没有任何办理痕迹，删除后不可恢复。');">
-                    <input type="hidden" name="back_dept" value="{{ dept }}">
-                    <input type="hidden" name="back_kw" value="{{ kw }}">
-                    <button class="btn small danger" type="submit">删除</button>
-                  </form>
-                  {% endif %}
+                <td class="actions nowrap row-edit-actions">
+                  <button class="btn small btn-edit" type="button" data-edit>编辑</button>
+                  <button class="btn small primary btn-save" type="submit" form="staff-{{ r.staff.id }}">保存</button>
+                  <button class="btn small btn-cancel" type="button" data-cancel>取消</button>
+                  <span class="act-always">
+                    <form method="post" action="/admin/staffs/{{ r.staff.id }}/toggle" style="display:inline;">
+                      <input type="hidden" name="back_dept" value="{{ dept }}">
+                      <input type="hidden" name="back_kw" value="{{ kw }}">
+                      <input type="hidden" name="back_sel" value="{{ sel }}">
+                      <button class="btn small" type="submit">{{ '停用' if r.staff.active else '启用' }}</button>
+                    </form>
+                    {% if r.refs.total %}
+                    <button class="btn small" type="button" disabled
+                            title="已有 {{ r.refs.total }} 条办理痕迹，不能删除。请改用「停用」。">删除</button>
+                    {% else %}
+                    <form method="post" action="/admin/staffs/{{ r.staff.id }}/delete" style="display:inline;"
+                          onsubmit="return confirm('确认删除「{{ r.staff.name }}」？他没有任何办理痕迹，删除后不可恢复。');">
+                      <input type="hidden" name="back_dept" value="{{ dept }}">
+                      <input type="hidden" name="back_kw" value="{{ kw }}">
+                      <button class="btn small danger" type="submit">删除</button>
+                    </form>
+                    {% endif %}
+                  </span>
                 </td>
               </tr>
               {% else %}
@@ -223,4 +241,62 @@
   </div>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* 行内「查看 / 编辑」两态（2026-12-05）。
+   - 点「编辑」：本行加 .editing，输入框出现、文字隐藏，光标落到第一个输入框；
+   - 「保存」是普通 submit（表单在表格外，靠 form= 关联）；
+   - 「取消」：把本行控件还原成渲染时的值，再退回查看态（改了一半也不留下）；
+   - 编辑时按 Esc = 取消，按 Enter = 保存。 */
+(function () {
+  function resetForm(form) {
+    if (!form) return;
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = el.defaultChecked;
+      } else if (el.tagName === 'SELECT') {
+        Array.prototype.forEach.call(el.options, function (o) { o.selected = o.defaultSelected; });
+      } else if (el.type !== 'submit' && el.type !== 'button') {
+        el.value = el.defaultValue;
+      }
+    });
+  }
+
+  document.querySelectorAll('tr[data-row-edit]').forEach(function (tr) {
+    var form = document.getElementById(tr.dataset.rowEdit);
+
+    tr.querySelectorAll('[data-edit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        tr.classList.add('editing');
+        var first = tr.querySelector('.cell-edit input, .cell-edit select');
+        if (first) { first.focus(); if (first.select) { try { first.select(); } catch (e) {} } }
+      });
+    });
+
+    tr.querySelectorAll('[data-cancel]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        resetForm(form);
+        tr.classList.remove('editing');
+      });
+    });
+
+    tr.addEventListener('keydown', function (ev) {
+      if (!tr.classList.contains('editing')) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        resetForm(form);
+        tr.classList.remove('editing');
+      } else if (ev.key === 'Enter' && ev.target.closest('.cell-edit')) {
+        if (ev.target.tagName === 'SELECT') return;   // 下拉里回车是确认选项，不提交
+        ev.preventDefault();
+        if (!form) return;
+        // requestSubmit 会走一遍浏览器校验（姓名必填），submit() 不会
+        if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+      }
+    });
+  });
+})();
+</script>
 {% endblock %}

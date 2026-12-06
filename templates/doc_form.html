@@ -10,31 +10,66 @@
   <a class="btn" href="/docs">返回列表</a>
 </div>
 
+{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+
+{# 2026-12-06：原来独立的「从发文导入」页并进本页。以前要先去另一个页面挑发文，现在就在表单上方
+   一个下拉，选了自动带入字段、提交时连附件一起复制；不选就是纯手工登记。 #}
+{% if pending_docs %}
+<form method="get" action="/docs/new" class="card" style="margin-bottom:14px;padding:14px 16px;">
+  <div class="form-grid c2" style="align-items:end;">
+    <div class="field" style="margin:0;">
+      <label>从待接收发文带入 <span class="hint">（本科室已收到 {{ pending_docs|length }} 份还没登记成事件）</span></label>
+      <select name="issued_id" onchange="this.form.submit()">
+        <option value="">不带入，手工填写</option>
+        {% for r in pending_docs %}
+        <option value="{{ r.id }}" {{ 'selected' if selected_issued and selected_issued.id == r.id else '' }}>
+          {{ r.title }}{% if r.doc_no %}（{{ r.doc_no }}）{% endif %} · {{ r.issuer_dept }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field" style="margin:0;">
+      <noscript><button class="btn" type="submit">带入</button></noscript>
+      {% if selected_issued %}
+      <div class="hint" style="line-height:1.8;">
+        已带入发文《{{ selected_issued.title }}》，
+        {% if selected_issued.file_count %}附件 <b>{{ selected_issued.file_count }}</b> 个会一并复制到本事件。{% else %}该发文没有附件。{% endif %}
+        <a href="/docs/new">不带入了</a>
+      </div>
+      {% else %}
+      <div class="hint" style="line-height:1.8;">选一条就把标题、文号、单位、时限、摘要和附件一起带过来，不用重复敲。</div>
+      {% endif %}
+    </div>
+  </div>
+</form>
+{% endif %}
+
 <form class="card" method="post" action="/docs/new" enctype="multipart/form-data">
+  {% if selected_issued %}<input type="hidden" name="issued_id" value="{{ selected_issued.id }}">{% endif %}
   <div class="form-grid c2">
     <div class="field">
       <label>事件标题 <span style="color:var(--danger)">*</span></label>
-      <input type="text" name="title" required placeholder="例如：关于开展2026年度医保基金使用情况自查自纠工作的通知">
+      <input type="text" name="title" required value="{{ prefill.title }}" placeholder="例如：关于开展2026年度医保基金使用情况自查自纠工作的通知">
       <div class="help" id="autofillTip" style="display:none;">已按文件名自动填入，可随时修改</div>
     </div>
     <div class="field">
       <label>文号</label>
-      <input type="text" name="doc_no" placeholder="例如：闽医保〔2026〕38号">
+      <input type="text" name="doc_no" value="{{ prefill.doc_no }}" placeholder="例如：闽医保〔2026〕38号">
     </div>
   </div>
 
   <div class="form-grid c3">
     <div class="field">
       <label>事件单位</label>
-      <input type="text" name="source_org" placeholder="例如：市医疗保障局">
+      <input type="text" name="source_org" value="{{ prefill.source_org }}" placeholder="例如：市医疗保障局">
     </div>
     <div class="field">
       <label>收文日期</label>
-      <input type="date" name="received_date" value="{{ today_str }}">
+      <input type="date" name="received_date" value="{{ prefill.received_date or today_str }}">
     </div>
     <div class="field">
       <label>要求上报时限</label>
-      <input type="date" name="deadline">
+      <input type="date" name="deadline" value="{{ prefill.deadline }}">
     </div>
   </div>
 
@@ -43,7 +78,7 @@
       <label>密级</label>
       <select name="secrecy">
         {% for o in dict_options('secrecy') %}
-        <option value="{{ o.code }}" {{ 'selected' if o.is_default else '' }}>{{ o.label }}</option>
+        <option value="{{ o.code }}" {{ 'selected' if (prefill.secrecy and o.code == prefill.secrecy) or (not prefill.secrecy and o.is_default) else '' }}>{{ o.label }}</option>
         {% endfor %}
       </select>
     </div>
@@ -51,16 +86,16 @@
       <label>紧急程度</label>
       <select name="urgency">
         {% for o in dict_options('urgency') %}
-        <option value="{{ o.code }}" {{ 'selected' if o.is_default else '' }}>{{ o.label }}</option>
+        <option value="{{ o.code }}" {{ 'selected' if (prefill.urgency and o.code == prefill.urgency) or (not prefill.urgency and o.is_default) else '' }}>{{ o.label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="field">
       <label>重要程度</label>
       <select name="importance">
-        <option value="一般" selected>一般</option>
-        <option value="重要">重要</option>
-        <option value="紧急">紧急</option>
+        <option value="一般" {{ 'selected' if prefill.importance == '一般' else '' }}>一般</option>
+        <option value="重要" {{ 'selected' if prefill.importance == '重要' else '' }}>重要</option>
+        <option value="紧急" {{ 'selected' if prefill.importance == '紧急' else '' }}>紧急</option>
       </select>
       <div class="help">事件登记列表和拆出来的任务标题会按此配色：重要=黄底，紧急=红底</div>
     </div>
@@ -69,18 +104,18 @@
   <div class="form-grid c2">
     <div class="field">
       <label>督办层级 / 督办人</label>
-      <input type="text" name="supervisor" placeholder="例如：院办督办">
+      <input type="text" name="supervisor" value="{{ prefill.supervisor }}" placeholder="例如：院办督办">
     </div>
   </div>
 
   <div class="field">
     <label>事件要求摘要</label>
-    <textarea name="summary" placeholder="简述文件要求办什么事、达到什么标准，方便后续拆解任务"></textarea>
+    <textarea name="summary" placeholder="简述文件要求办什么事、达到什么标准，方便后续拆解任务">{{ prefill.summary }}</textarea>
   </div>
 
   <div class="field">
     <label>备注</label>
-    <input type="text" name="remark" placeholder="选填">
+    <input type="text" name="remark" value="{{ prefill.remark }}" placeholder="选填">
   </div>
 
   <div class="card-head" style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;justify-content:flex-start;gap:10px;flex-wrap:wrap;">

@@ -12,6 +12,7 @@ from app.auth import hash_password
 from app.models import User, Department
 from fastapi.testclient import TestClient
 from app.services import admin_service as adm
+from app.services import perm_service
 
 TMP = Path(tempfile.mkdtemp(prefix='wb_depts_test_'))
 engine = create_engine('sqlite:///' + (TMP / 't.db').as_posix(),
@@ -55,6 +56,11 @@ checks = {
     '同步历史复选框保留': 'name="sync_history"' in html,
     '停用/启用按钮保留': '/toggle' in html,
     '删除确认保留': 'onsubmit="return confirm(' in html,
+    # 2026-12-05：发文授权列从科室面板撤掉（统一走「模块授权」页），改成点「编辑」才可改
+    '科室页不再有发文授权列': '发文授权' not in html and 'name="can_issue"' not in html,
+    '科室名称为查看态文字': 'class="cell-text"' in html,
+    '行内编辑入口存在': 'data-row-edit="dept-' in html and 'data-edit' in html,
+    '查看态没有保存按钮': 'btn-save' in html,
     # 空表分支渲染不出来（本用例有数据），直接查模板源
     '空态提示改指右侧': '先在右侧新增一个' in Path('templates/admin/_depts_panel.html').read_text(encoding='utf-8'),
     '标签条存在': 'class="tab-bar' in html,
@@ -67,6 +73,20 @@ for nm in ('信息科', '已撤并科'):
 checks['停用科室有灰底'] = 'style="background:var(--surface-2);"' in html
 checks['已停用标签渲染'] = '已停用' in html
 checks['启用标签渲染'] = '>启用<' in html
+
+# 2026-12-05：保存科室只改名/同步历史，**不能再顺手改模块授权**（旧版会按 can_issue 把 issued 关掉）
+_s = dbmod.SessionLocal()
+_dept = _s.query(Department).filter(Department.name == '信息科').first()
+perm_service.set_dept_modules(_s, '信息科', {'issued', 'assets'})
+_s.commit()
+_s.close()
+r_u = c.post(f'/admin/depts/{_dept.id}/update', data={'name': '信息科', 'sync_history': ''},
+             follow_redirects=False)
+checks['保存科室 303'] = r_u.status_code == 303
+_s = dbmod.SessionLocal()
+_granted = set(perm_service.dept_granted(_s, '信息科'))
+_s.close()
+checks['保存科室不动模块授权'] = _granted == {'issued', 'assets'}
 
 # 老地址保留为跳转，旧书签不失效
 r2 = c.get('/admin/depts', follow_redirects=False)

@@ -144,6 +144,7 @@ OP_ENTITY_LABELS = {
     "dept": "科室",
     "dict": "字典",
     "def": "周期定义",
+    "module": "模块授权",
 }
 OP_ACTION_LABELS = {
     "create": "新增",
@@ -223,6 +224,7 @@ class DictItem(Base):
 DICT_KINDS = [
     ("secrecy", "密级", "事件登记时的密级选项"),
     ("urgency", "紧急程度", "事件登记时的紧急程度选项"),
+    ("asset_category", "资产分类", "资产管理里的设备分类选项"),
 ]
 
 class TaskType(Base):
@@ -446,7 +448,7 @@ class DocFile(Base):
 class IssuedDoc(Base):
     """科室发出的文件（发文登记）。
 
-    与事件（IncomingDoc）分开存：本科室发文 → 其他科室在「来文登记」里看到 →
+    与事件（IncomingDoc）分开存：本科室发文 → 其他科室在「从发文导入」里看到 →
     一键导入时复制文字字段 + 附件，生成一条新的 IncomingDoc。
     """
 
@@ -457,7 +459,7 @@ class IssuedDoc(Base):
     title: Mapped[str] = mapped_column(String(300))
     issuer_dept: Mapped[str] = mapped_column(String(60), default="")  # 发文科室
     receive_depts: Mapped[str] = mapped_column(String(500), default="")  # 接收科室（逗号分隔）
-    # 已接收（一键导入生成事件）的科室（逗号分隔，2026-11-30）：顶栏「未接收来文」按此判定
+    # 已接收（一键导入生成事件）的科室（逗号分隔，2026-11-30）：顶栏「发文待接收」按此判定
     received_depts: Mapped[str] = mapped_column(String(500), default="")
     issue_date: Mapped[Optional[date]] = mapped_column(Date)  # 发文日期
     deadline: Mapped[Optional[date]] = mapped_column(Date)  # 要求上报时限
@@ -833,6 +835,9 @@ class TaskAttachment(Base):
     name: Mapped[str] = mapped_column(String(200))  # 材料名称
     stored_name: Mapped[str] = mapped_column(String(200), default="")  # 实际存储文件名
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / uploaded
+    # 是否必交（2026-12-02）：拆解时勾选的交付物 = 必交，办结前必须上传佐证。
+    # 默认 False —— 老库已有材料项一律「选交」，不会被新校验卡住历史任务。
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
     uploaded_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
     task: Mapped["Task"] = relationship(back_populates="attachments")
@@ -852,6 +857,11 @@ class TaskAttachment(Base):
     @property
     def status_label(self) -> str:
         return "已交" if self.status == "uploaded" else "待交"
+
+    @property
+    def required_label(self) -> str:
+        """必交/选交标签文案（模板里直接用）。"""
+        return "必交" if self.required else "选交"
 
 
 class TaskFile(Base):
@@ -931,6 +941,7 @@ PERM_MODULES = [
     ("staffs", "人员与科室"),
     ("dicts", "字典维护"),
     ("types", "任务类型"),
+    ("assets", "资产管理"),
     ("system", "系统运维"),
     ("backup", "备份管理"),
     ("danger", "危险操作"),
@@ -994,6 +1005,59 @@ class UserPerm(Base):
     user: Mapped["User"] = relationship(back_populates="perms")
 
 
+# ---------------------------------------------------------------- 业务模块授权（2026-12-05）
+# 口径：**权限跟着人员走，不跟账号走**。
+#   users.role=admin / privileged → 业务模块全放行（沿用原三角色，不改）
+#   users.role=user：
+#       未关联人员            → 一个业务模块也不给（菜单隐藏 + 顶部提示绑定）
+#       关联人员 staff.role=admin      → 全放行
+#       关联人员 staff.role=supervisor → 本科室已开通模块（全部动作）
+#       关联人员 staff.role=handler    → 本科室已开通 ∩ 本人被授权
+# 已纳管的模块（2026-12-06 由「资产 + 发文」推到全站 7 个业务模块）。
+MODULE_LIST = [
+    ("tasks", "任务台账"),
+    ("docs", "事件登记"),
+    ("issued", "发文登记"),
+    ("assets", "资产管理"),
+    ("archive", "档案库"),
+    ("defs", "周期任务定义"),
+    ("print", "打印中心"),
+]
+MODULE_CODES = [c for c, _ in MODULE_LIST]
+MODULE_LABELS = {c: lbl for c, lbl in MODULE_LIST}
+MODULE_DESC = {
+    "tasks": "任务台账首页、任务详情、拆解与办理。关掉后首页只剩「可用模块」导航。",
+    "docs": "事件登记，以及从发文一键导入生成事件。",
+    "issued": "发文登记；接收科室可一键导入成事件。科室按需开通，如仅院办需要。",
+    "assets": "资产台账、出入库、维修、报废。未授权时侧栏不显示入口。",
+    "archive": "档案库查询与下载。",
+    "defs": "周期任务定义（定时自动生成任务）。一般只给督办/管理员。",
+    "print": "打印中心与各类打印稿。",
+}
+
+
+class DeptModule(Base):
+    """科室可用的业务模块（科室层授权，督办自动拥有本科室已开通的全部模块）。"""
+
+    __tablename__ = "dept_modules"
+    __table_args__ = (UniqueConstraint("dept", "module", name="uq_dept_module"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dept: Mapped[str] = mapped_column(String(60))
+    module: Mapped[str] = mapped_column(String(20))
+
+
+class StaffModule(Base):
+    """办理人可用的业务模块（人员层授权，只对 staff.role=handler 生效）。"""
+
+    __tablename__ = "staff_modules"
+    __table_args__ = (UniqueConstraint("staff_id", "module", name="uq_staff_module"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("staffs.id"))
+    module: Mapped[str] = mapped_column(String(20))
+
+
 class AiToken(Base):
     """AI 助手（MCP）专用访问令牌：替代统一代理账号，按人分权。
 
@@ -1050,3 +1114,305 @@ class TaskApproval(Base):
     decision: Mapped[str] = mapped_column(String(20), default="approved")  # approved/rejected
     comment: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+# ---------------------------------------------------------------- 资产管理（2026-12-04，v2 单据驱动）
+#
+# 设计要点：
+# 1. 一物一编号：code 唯一，自动生成 ZC-年-0001；Excel 导入时沿用原编号。
+# 2. 单据是账：所有出入库都开 AssetMove 单据（一单多台），明细 AssetMoveItem 挂具体资产。
+#    direction=in/out，kind 区分采购/归还/维修返回入库、借用/送修/报废出库。
+# 3. 状态是快照：Asset.status 由「最后一笔生效单据」推导，不手工改；主表只留当前值。
+# 4. 审批：借用出库、报废出库要审批；其余单据登记即生效。
+# 5. 单据只追加不修改：写错标作废（cancelled）+ 理由；已生效的走冲销单（reverse_of）。
+# 6. 报废是终态：报废后不能再入库，误报废用冲销单恢复。
+# 7. 归属用字符串 dept / custodian（与全站一致：改人员/科室不因外键断裂）。
+# 8. 维修单 / 报废单保留，通过 move_id 关联对应出库单，过程和账分离。
+
+ASSET_STATUS_LABELS = {
+    "pending_in": "待入库",
+    "in_stock": "闲置",
+    "in_use": "在用",
+    "borrowed": "借用",
+    "repairing": "维修中",
+    "pending_scrap": "待报废",
+    "scrapped": "已报废",
+}
+ASSET_STATUS_TONE = {
+    "pending_in": "warning",
+    "in_stock": "muted",
+    "in_use": "success",
+    "borrowed": "info",
+    "repairing": "warning",
+    "pending_scrap": "danger",
+    "scrapped": "muted",
+}
+# 状态胶囊顺序（总览筛选条按此排列）
+ASSET_STATUS_ORDER = ("in_use", "in_stock", "repairing", "borrowed", "pending_scrap", "scrapped", "pending_in")
+# kind -> (显示名, 方向, 是否需审批)
+ASSET_MOVE_KINDS = {
+    "purchase": ("采购入库", "in", False),
+    "other_in": ("其他入库", "in", False),      # 盘盈/受赠/调入等
+    "return": ("归还入库", "in", False),
+    "repair_back": ("维修返回", "in", False),
+    "issue": ("领用出库", "out", True),        # 长期配发给个人/科室
+    "borrow": ("借用出库", "out", True),       # 临时借用，需归还
+    "repair_send": ("送修出库", "out", False),
+    "scrap": ("报废处置", "out", False),
+}
+ASSET_MOVE_STATUS_LABELS = {
+    "pending": "待确认",
+    "approved": "已完成",
+    "rejected": "已驳回",
+    "cancelled": "已作废",
+    "reversed": "已冲销",
+}
+ASSET_ACTION_LABELS = {
+    "create": "建档",
+    "import": "批量导入",
+    "edit": "修改信息",
+    "move": "出入库",
+    "reverse": "冲销",
+    "repair": "维修",
+    "scrap": "报废",
+    "approve": "审批通过",
+    "reject": "审批驳回",
+    "cancel": "单据作废",
+    "file_add": "上传附件",
+    "file_delete": "删除附件",
+    "delete": "删除资产",
+}
+REPAIR_STATUS_LABELS = {
+    "repairing": "维修中",
+    "accepting": "待验收",
+    "done": "已完成",
+    "cancelled": "已取消",
+}
+SCRAP_STATUS_LABELS = {
+    "pending": "待审批",
+    "approved": "待处置",
+    "disposed": "已处置",
+    "rejected": "已驳回",
+}
+
+
+class Asset(Base):
+    """资产主档（一物一编号）。"""
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_assets_code"),
+        Index("ix_assets_dept", "dept"),
+        Index("ix_assets_status", "status"),
+        Index("ix_assets_custodian", "custodian"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="")  # 资产编号 ZC-2026-0001
+    name: Mapped[str] = mapped_column(String(120), default="")  # 资产名称
+    category: Mapped[str] = mapped_column(String(60), default="")  # 分类（字典 asset_category）
+    brand: Mapped[str] = mapped_column(String(60), default="")  # 品牌
+    model: Mapped[str] = mapped_column(String(80), default="")  # 型号
+    sn: Mapped[str] = mapped_column(String(80), default="")  # 序列号
+    spec: Mapped[str] = mapped_column(String(300), default="")  # 规格配置
+    purchase_date: Mapped[Optional[date]] = mapped_column(Date)
+    purchase_price: Mapped[str] = mapped_column(String(30), default="")  # 购置金额（字符串，避免浮点误差）
+    supplier: Mapped[str] = mapped_column(String(100), default="")  # 供应商
+    warranty_until: Mapped[Optional[date]] = mapped_column(Date)  # 质保到期
+    dept: Mapped[str] = mapped_column(String(60), default="")  # 归属科室
+    location: Mapped[str] = mapped_column(String(100), default="")  # 存放位置
+    ip: Mapped[str] = mapped_column(String(40), default="")  # IP 地址（网络设备用）
+    mac: Mapped[str] = mapped_column(String(40), default="")  # MAC 地址
+    status: Mapped[str] = mapped_column(String(20), default="pending_in")  # 快照，由生效单据推导
+    expected_return: Mapped[Optional[date]] = mapped_column(Date)  # 借用预计归还日（到期提醒）
+    last_move_id: Mapped[Optional[int]] = mapped_column(Integer)  # 最后一次生效单据 ID
+    custodian: Mapped[str] = mapped_column(String(40), default="")  # 当前领用人（人员姓名）
+    custodian_since: Mapped[Optional[date]] = mapped_column(Date)  # 本次领用日期
+    remark: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    created_by: Mapped[str] = mapped_column(String(40), default="")
+
+    @property
+    def status_label(self) -> str:
+        return ASSET_STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def warranty_state(self) -> str:
+        """质保状态：none / ok / soon（60 天内到期）/ expired。"""
+        if not self.warranty_until or self.status == "scrapped":
+            return "none"
+        today = date.today()
+        if self.warranty_until < today:
+            return "expired"
+        if (self.warranty_until - today).days <= 60:
+            return "soon"
+        return "ok"
+
+
+class AssetMove(Base):
+    """出入库单据主表（一单多台，单据是账）。"""
+
+    __tablename__ = "asset_moves"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_asset_moves_code"),
+        Index("ix_asset_moves_kind", "kind"),
+        Index("ix_asset_moves_status", "status"),
+        Index("ix_asset_moves_date", "move_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="")  # 单据号 RK-年-0001 / CK-年-0001
+    kind: Mapped[str] = mapped_column(String(20), default="purchase")  # 见 ASSET_MOVE_KINDS
+    direction: Mapped[str] = mapped_column(String(4), default="in")  # in / out
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/approved/rejected/cancelled/reversed
+    move_date: Mapped[Optional[date]] = mapped_column(Date)  # 单据日期
+    expected_return: Mapped[Optional[date]] = mapped_column(Date)  # 借用预计归还日
+    reason: Mapped[str] = mapped_column(String(500), default="")  # 事由
+    operator: Mapped[str] = mapped_column(String(40), default="")  # 制单人
+    approver: Mapped[str] = mapped_column(String(40), default="")
+    approve_date: Mapped[Optional[date]] = mapped_column(Date)
+    reject_reason: Mapped[str] = mapped_column(String(300), default="")
+    cancel_reason: Mapped[str] = mapped_column(String(300), default="")  # 作废理由
+    reverse_of: Mapped[Optional[int]] = mapped_column(Integer)  # 冲销的原单 ID
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    items: Mapped[list["AssetMoveItem"]] = relationship(
+        back_populates="move", cascade="all, delete-orphan", order_by="AssetMoveItem.id"
+    )
+
+    @property
+    def kind_label(self) -> str:
+        return ASSET_MOVE_KINDS.get(self.kind, (self.kind, "", False))[0]
+
+    @property
+    def status_label(self) -> str:
+        return ASSET_MOVE_STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def needs_approval(self) -> bool:
+        return ASSET_MOVE_KINDS.get(self.kind, ("", "", False))[2]
+
+    @property
+    def effective(self) -> bool:
+        """只有已生效且未被冲销的单据才影响资产状态。"""
+        return self.status == "approved"
+
+
+class AssetMoveItem(Base):
+    """出入库单据明细（一台资产一行，记录生效前后的状态快照）。"""
+
+    __tablename__ = "asset_move_items"
+    __table_args__ = (
+        Index("ix_asset_move_items_move", "move_id"),
+        Index("ix_asset_move_items_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    move_id: Mapped[int] = mapped_column(Integer, ForeignKey("asset_moves.id"), index=True)
+    asset_id: Mapped[int] = mapped_column(Integer, index=True)
+    before_status: Mapped[str] = mapped_column(String(20), default="")
+    after_status: Mapped[str] = mapped_column(String(20), default="")
+    before_dept: Mapped[str] = mapped_column(String(60), default="")
+    before_custodian: Mapped[str] = mapped_column(String(40), default="")
+    before_expected: Mapped[Optional[date]] = mapped_column(Date)  # 冲销时精确回滚
+    to_dept: Mapped[str] = mapped_column(String(60), default="")  # 借用/调拨目标科室
+    to_user: Mapped[str] = mapped_column(String(40), default="")  # 借用领用人
+    before_location: Mapped[str] = mapped_column(String(100), default="")  # 信息变更前存放位置（冲销用）
+    to_location: Mapped[str] = mapped_column(String(100), default="")  # 信息变更后存放位置
+    qty: Mapped[int] = mapped_column(Integer, default=1)  # 该行数量（按台登记，默认 1）
+    party: Mapped[str] = mapped_column(String(100), default="")  # 供应商 / 领用人（来源去向）
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+    move: Mapped["AssetMove"] = relationship(back_populates="items")
+
+
+class AssetLog(Base):
+    """资产流转日志（谁、何时、做了什么、从谁到谁）。"""
+
+    __tablename__ = "asset_logs"
+    __table_args__ = (Index("ix_asset_logs_asset", "asset_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(20), default="edit")
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    from_dept: Mapped[str] = mapped_column(String(60), default="")
+    to_dept: Mapped[str] = mapped_column(String(60), default="")
+    from_user: Mapped[str] = mapped_column(String(40), default="")
+    to_user: Mapped[str] = mapped_column(String(40), default="")
+    operator: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def action_label(self) -> str:
+        return ASSET_ACTION_LABELS.get(self.action, self.action)
+
+
+class AssetRepair(Base):
+    """维修单（送修 → 修好返回，全过程留痕）。"""
+
+    __tablename__ = "asset_repairs"
+    __table_args__ = (Index("ix_asset_repairs_asset", "asset_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(Integer, index=True)
+    fault: Mapped[str] = mapped_column(String(500), default="")  # 故障描述
+    reported_by: Mapped[str] = mapped_column(String(40), default="")  # 报修人
+    report_date: Mapped[Optional[date]] = mapped_column(Date)
+    vendor: Mapped[str] = mapped_column(String(100), default="")  # 维修方
+    cost: Mapped[str] = mapped_column(String(30), default="")  # 维修费用
+    result: Mapped[str] = mapped_column(String(500), default="")  # 维修结果
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/repairing/done/cancelled
+    finished_date: Mapped[Optional[date]] = mapped_column(Date)
+    send_move_id: Mapped[Optional[int]] = mapped_column(Integer)  # 关联送修出库单
+    back_move_id: Mapped[Optional[int]] = mapped_column(Integer)  # 关联维修返回入库单
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def status_label(self) -> str:
+        return REPAIR_STATUS_LABELS.get(self.status, self.status)
+
+
+class AssetScrap(Base):
+    """报废单（申请 → 管理员审批 → 处置）。"""
+
+    __tablename__ = "asset_scraps"
+    __table_args__ = (Index("ix_asset_scraps_asset", "asset_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(Integer, index=True)
+    reason: Mapped[str] = mapped_column(String(500), default="")  # 报废原因
+    applied_by: Mapped[str] = mapped_column(String(40), default="")
+    apply_date: Mapped[Optional[date]] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/approved/disposed/rejected
+    before_status: Mapped[str] = mapped_column(String(20), default="")  # 申请前的资产状态，驳回时回滚
+    approver: Mapped[str] = mapped_column(String(40), default="")
+    approve_date: Mapped[Optional[date]] = mapped_column(Date)
+    reject_reason: Mapped[str] = mapped_column(String(300), default="")
+    disposal_method: Mapped[str] = mapped_column(String(100), default="")  # 处置方式
+    disposal_date: Mapped[Optional[date]] = mapped_column(Date)
+    move_id: Mapped[Optional[int]] = mapped_column(Integer)  # 关联报废出库单
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def status_label(self) -> str:
+        return SCRAP_STATUS_LABELS.get(self.status, self.status)
+
+
+class AssetFile(Base):
+    """资产附件（发票、验收单、照片、维修单据）。"""
+
+    __tablename__ = "asset_files"
+    __table_args__ = (Index("ix_asset_files_asset", "asset_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(Integer, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    stored_path: Mapped[str] = mapped_column(String(300), default="")  # 相对 ARCHIVE_DIR
+    ext: Mapped[str] = mapped_column(String(20), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String(100), default="")
+    checksum: Mapped[str] = mapped_column(String(64), default="")
+    category: Mapped[str] = mapped_column(String(20), default="other")  # invoice/acceptance/photo/repair/other
+    uploader: Mapped[str] = mapped_column(String(40), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

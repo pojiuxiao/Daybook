@@ -529,6 +529,33 @@ textarea { resize: vertical; min-height: 68px; }
 }
 .split-row .del:hover { color: var(--danger); }
 
+/* 拆解行内的多交付物清单：每个任务可配多个交付物 + 是否必交 */
+.split-row .deliv-box {
+  grid-column: 1 / -1;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+}
+.deliv-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 12px; margin-bottom: 6px;
+}
+.deliv-head .hint { font-size: 11px; color: var(--text-3); font-weight: normal; }
+.deliv-items { display: flex; flex-direction: column; gap: 5px; }
+.deliv-row { display: flex; align-items: center; gap: 8px; }
+.deliv-row .d-name { flex: 1; min-width: 0; }
+.deliv-row .d-required {
+  display: inline-flex; align-items: center; gap: 3px;
+  white-space: nowrap; font-size: 12px; color: var(--text-2); cursor: pointer;
+}
+.deliv-row .d-required input { width: auto; }
+.deliv-row .d-del {
+  border: none; background: none; color: var(--text-3);
+  cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 4px;
+}
+.deliv-row .d-del:hover { color: var(--danger); }
+
 /* 定义卡 */
 .def-card {
   border: 1px solid var(--border);
@@ -606,6 +633,76 @@ details.inline-edit summary::-webkit-details-marker { display: none; }
 .upload-zone.compact .uz-icon { display: none; }
 .upload-zone.compact .uz-title { font-size: 12.5px; }
 .upload-zone.compact .uz-hint { margin-top: 3px; font-size: 11px; }
+
+/* 任务详情「佐证材料」左右分栏：左材料清单 / 右统一上传框（2026-12-02） */
+.evidence-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 14px;
+  align-items: start;
+}
+.evidence-list { min-width: 0; }
+
+/* 材料项横排列表：名称+状态在左，操作按钮在右同一行（2026-12-02） */
+.att-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.att-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.att-name { flex: 1 1 190px; min-width: 0; font-size: 13px; line-height: 1.6; }
+.att-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.att-actions form { display: inline-flex; margin: 0; flex: 0 0 auto; }
+.att-actions .btn.small { white-space: nowrap; }
+/* 已传文件行 / 其他佐证行：.row 无全局 flex 样式，这里局部补齐，避免「删除」掉行 */
+.evidence-list .row { display: flex; align-items: center; gap: 8px; }
+.evidence-list .row form { display: inline-flex; margin: 0; flex: 0 0 auto; }
+@media (max-width: 1100px) {
+  .att-actions { flex-basis: 100%; }
+}
+
+.evidence-side {
+  position: sticky;
+  top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 10px 12px 12px;
+}
+.evidence-side .es-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.evidence-side .es-head span { font-size: 11px; color: var(--text-3); }
+.evidence-side .upload-zone.compact { padding: 14px 8px; }
+.evidence-side .upload-zone.compact .uz-title { font-size: 11.5px; }
+.evidence-side .upload-zone.compact .uz-hint { font-size: 10.5px; }
+.evidence-side .es-field { display: block; margin-top: 8px; }
+.evidence-side .es-field > span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-bottom: 3px;
+}
+.evidence-side select,
+.evidence-side input[type=text] {
+  width: 100%;
+  height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.evidence-side .es-submit { width: 100%; margin-top: 10px; }
+.evidence-side .pick-item { padding: 4px 7px; font-size: 11.5px; }
+@media (max-width: 900px) {
+  .evidence-layout { grid-template-columns: minmax(0, 1fr); }
+  .evidence-side { position: static; }
+}
 
 .pick-list { margin-top: 10px; }
 .pick-item {

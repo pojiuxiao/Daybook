@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}来文登记 · {{ APP_NAME }}{% endblock %}
+{% block title %}从发文导入事件 · {{ APP_NAME }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>来文登记</h1>
-    <div class="sub">选择一条发给本科室的发文，一键导入标题、文号、时限、摘要和全部附件，生成事件后再拆解任务</div>
+    <h1>从发文导入事件</h1>
+    <div class="sub">选择一条发给本科室的发文，一键带入标题、文号、时限、摘要和全部附件，生成事件后再拆解任务</div>
   </div>
   <a class="btn" href="/docs">返回事件列表</a>
 </div>
@@ -13,7 +13,7 @@
 {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
 
 <div class="two-col" style="align-items:flex-start;">
-  <!-- 左：来文列表 -->
+  <!-- 左：发文列表 -->
   <div class="col-main">
     <div class="card">
       <div class="card-head">
@@ -25,7 +25,7 @@
       <form class="filter-bar" method="get" action="/docs/new/from-issued" style="margin-bottom:0;">
         <select name="dept" onchange="this.form.submit()">
           {% for d in depts %}
-          <option value="{{ d }}" {{ 'selected' if d == view_dept else '' }}>{{ d }} 的来文</option>
+          <option value="{{ d }}" {{ 'selected' if d == view_dept else '' }}>{{ d }} 的发文</option>
           {% endfor %}
         </select>
         {% if selected %}<input type="hidden" name="issued_id" value="{{ selected.id }}">{% endif %}
@@ -144,7 +144,7 @@
         </div>
         <div class="btn-row" style="margin-top:16px;">
           <button class="btn primary" type="submit">一键导入并去拆解</button>
-          <a class="btn" href="/docs/new/from-issued{% if view_dept %}?dept={{ view_dept }}{% endif %}">取消</a>
+          <a class="btn" href="/docs/new">改用手工登记</a>
         </div>
       </form>
       {% else %}

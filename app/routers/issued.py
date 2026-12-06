@@ -2,7 +2,7 @@
 
 授权：只有本科室 departments.can_issue=1 的用户（或管理员/特权用户）
 能看到侧栏入口并新建发文；已发出的文件按「发文科室」可见——
-本科室人员看本科室发的，管理员全部。接收科室在「来文登记」里看到并发起导入。
+本科室人员看本科室发的，管理员全部。接收科室在「从发文导入」里看到并发起导入。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_user, require_module
 from app.config import INLINE_EXTS, MAX_FILES_PER_BATCH, MAX_UPLOAD_MB
 from app.database import get_db
 from app.models import (
@@ -30,7 +30,8 @@ from app.services import issued_service as isvc
 from app.services import oplog
 from app.templating import templates
 
-router = APIRouter(prefix="/issued", tags=["issued"])
+router = APIRouter(prefix="/issued", tags=["issued"],
+                   dependencies=[Depends(require_module("issued"))])
 
 
 def _as_date(value: str):
@@ -68,7 +69,7 @@ def _username(user) -> str:
 
 
 def _can_view(row: IssuedDoc, user: dict, db: Session) -> bool:
-    """可见性：管理员全部；本科室发的能看到；接收科室也能看到（便于核对来文）。"""
+    """可见性：管理员全部；本科室发的能看到；接收科室也能看到（便于核对发文）。"""
     if isvc.is_manager(user):
         return True
     dept = isvc.user_dept(user)

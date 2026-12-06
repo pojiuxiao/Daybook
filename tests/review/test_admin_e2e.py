@@ -360,6 +360,19 @@ def test_backup() -> None:
     zpath = BACKUPS / info["name"]
     check("备份文件已生成", zpath.exists() and zpath.stat().st_size > 0, info)
 
+    # 文件名要带「备份时的版本号」（2026-12-06 大杨要求），老格式仍要认
+    import re as _re
+
+    check(
+        "备份文件名带版本号",
+        bool(_re.match(r"^backup_\d{8}_\d{6}_v[0-9A-Za-z.\-]+\.zip$", info["name"])),
+        info["name"],
+    )
+    check("文件名里的版本=当前版本", adm.current_version() in info["name"], info["name"])
+    check("兼容老格式备份名", bool(adm.BACKUP_NAME_RE.match("backup_20260101_000000.zip")))
+    check("兼容带序号老格式", bool(adm.BACKUP_NAME_RE.match("backup_20260101_000000_2.zip")))
+    check("拒绝穿模的版本段", not adm.BACKUP_NAME_RE.match("backup_20260101_000000_v0.13.0/../x.zip"))
+
     with zipfile.ZipFile(zpath) as zf:
         names = zf.namelist()
     check("zip 内含数据库快照", "task.db" in names)
@@ -367,6 +380,10 @@ def test_backup() -> None:
     check("zip 内含事件档案", any(n.startswith("archive/docs/") for n in names), names[:6])
     check("zip 内含任务佐证", any(n.startswith("archive/tasks/") for n in names))
     check("隐藏临时文件已剔除", not any("/." in n for n in names))
+
+    with zipfile.ZipFile(zpath) as zf:
+        note_txt = zf.read("_备份说明.txt").decode("utf-8")
+    check("备份说明写了系统版本", "系统版本：" in note_txt, note_txt[:120])
 
     # 快照里的库是完整可读的
     import sqlite3

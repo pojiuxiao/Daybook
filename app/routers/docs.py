@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from urllib.parse import quote
 
@@ -11,7 +12,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import MAX_FILES_PER_BATCH, MAX_UPLOAD_MB
-from app.auth import get_current_user
+from app.auth import get_current_user, require_module
 from app.database import get_db
 from app.qparams import qint
 from app.models import (
@@ -33,7 +34,8 @@ from app.services import task_service as svc
 from app.services import validators as val
 from app.templating import templates
 
-router = APIRouter(prefix="/docs", tags=["docs"])
+router = APIRouter(prefix="/docs", tags=["docs"],
+                   dependencies=[Depends(require_module("docs"))])
 
 FILE_CATEGORIES = ["original", "attachment", "evidence"]
 
@@ -152,7 +154,43 @@ def doc_list(
 
 
 @router.get("/new")
-def doc_new(request: Request, db: Session = Depends(get_db)):
+def doc_new(request: Request, issued_id: str = "", db: Session = Depends(get_db)):
+    """登记事件。
+
+    2026-12-06 起，原来独立的「从发文导入」页并进本页：顶部一个「从待接收发文带入」
+    选择器，选了就把发文字段预填进来、提交时连附件一起复制。不选就是纯手工登记。
+    旧的 /docs/new/from-issued 页面保留（不在导航里），供一份发文拆多个事件时复用。
+    """
+    user = request.state.user or {}
+    pending = isvc.pending_receipts(db, user)
+    want_id = qint(issued_id)
+    selected = next((r for r in pending if r.id == want_id), None) if want_id else None
+
+    prefill = {
+        "title": "",
+        "doc_no": "",
+        "source_org": "",
+        "received_date": date.today().isoformat(),
+        "deadline": "",
+        "secrecy": "",
+        "urgency": "",
+        "importance": "一般",
+        "supervisor": "",
+        "summary": "",
+        "remark": "",
+    }
+    if selected:
+        prefill.update({
+            "title": selected.title or "",
+            "doc_no": selected.doc_no or "",
+            "source_org": selected.issuer_dept or "",
+            "deadline": selected.deadline.isoformat() if selected.deadline else "",
+            "secrecy": selected.secrecy or "",
+            "urgency": selected.urgency or "",
+            "importance": selected.importance or "一般",
+            "summary": selected.summary or "",
+        })
+
     return templates.TemplateResponse(
         request,
         "doc_form.html",
@@ -160,6 +198,13 @@ def doc_new(request: Request, db: Session = Depends(get_db)):
             "doc": None,
             "today_str": date.today().isoformat(),
             "max_upload_mb": MAX_UPLOAD_MB,
+            # 可带入的待接收发文（本科室已收到、还没导入成事件的）。
+            # 注意变量名别叫 pending_issued —— 那是 base.html 用的模板全局函数，
+            # 同名会把它遮住，消息条调用时直接 TypeError。
+            "pending_docs": pending,
+            "selected_issued": selected,
+            "prefill": prefill,
+            "err": request.query_params.get("err", ""),
             # 私密事件：指定可见用户的多选来源（登记人本人自动包含，无需选自己）
             # 每个选项带「绑定人员名」，选项里用户名与人员名并排显示，便于辨认是谁
             "users": [
@@ -188,15 +233,41 @@ async def doc_create(
     category: str = Form("original"),
     is_private: str = Form(""),
     allowed_viewers: list[str] = Form([]),
+    issued_id: str = Form(""),  # 从待接收发文带入（0/空 = 纯手工登记）
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    user_dict = request.state.user or {}
+    # 带入来源：必须真实存在，且本科室在接收科室里（管理员放行）。校验不过直接退回表单。
+    row = None
+    want_id = qint(issued_id)
+    if want_id:
+        from app.models import IssuedDoc
+
+        row = db.get(IssuedDoc, want_id)
+        if not row:
+            return RedirectResponse(
+                "/docs/new?err=" + quote("发文不存在，请重新选择。"), status_code=303
+            )
+        if not isvc.is_manager(user_dict):
+            dept = isvc.user_dept(user_dict)
+            if dept not in row.receive_list:
+                return RedirectResponse(
+                    "/docs/new?err=" + quote("该发文未发送给您所在科室，无法带入。"),
+                    status_code=303,
+                )
+
+    remark_text = remark.strip()
+    if row:
+        # 来源留痕：打印稿/详情里能看出这条事件是从哪份发文带过来的
+        remark_text = (remark_text + f"〔自发文「{row.title}」导入〕").strip()
+
     allowed = ",".join(u.strip() for u in allowed_viewers if u and u.strip())
     doc = IncomingDoc(
         title=title.strip(),
         doc_no=doc_no.strip(),
-        source_org=source_org.strip(),
+        source_org=source_org.strip() or (row.issuer_dept if row else ""),
         received_date=_as_date(received_date) or date.today(),
         deadline=_as_date(deadline),
         secrecy=secrecy.strip() or "内部",
@@ -204,7 +275,7 @@ async def doc_create(
         importance=(importance.strip() if importance.strip() in IMPORTANCE_LEVELS else "一般"),
         supervisor=supervisor.strip(),
         summary=summary.strip(),
-        remark=remark.strip(),
+        remark=remark_text,
         created_by=(user.username if user else ""),
         is_private=(is_private == "1" or is_private == "on"),
         allowed_viewers=allowed,
@@ -217,34 +288,51 @@ async def doc_create(
         entity_id=doc.id,
         entity_label=_doc_label(doc),
         action="create",
-        summary=f"登记事件「{doc.title}」",
+        summary=(
+            f"从发文「{row.title}」带入生成事件「{doc.title}」" if row
+            else f"登记事件「{doc.title}」"
+        ),
         detail=f"密级 {doc.secrecy}；紧急程度 {doc.urgency}；重要程度 {doc.importance}",
         operator=(user.username if user else ""),
     )
+
+    bits: list[str] = []
+    if row:
+        # 附件整份复制过来，不用重复上传；再给发文记一条「本科室已接收」回执，
+        # 顶部「待接收」消息条据此消失。回执按科室记，同科室再导入一次也不会重复加。
+        copied = isvc.copy_files_to_doc(db, row, doc, uploader=user.username if user else "")
+        receipt_dept = isvc.user_dept(user_dict)
+        again = bool(receipt_dept) and receipt_dept in row.received_list
+        if receipt_dept:
+            isvc.mark_received(row, receipt_dept)
+        note = f"已从发文带入，复制附件 {copied} 个。"
+        if again:
+            note += "（该发文本科室此前已导入过，本条为再次导入）"
+        if not receipt_dept:
+            note += "（当前账号未绑定科室，未记接收回执）"
+        bits.append("up_note=" + quote(note))
+
     db.commit()
     db.refresh(doc)
 
     pending = _real_uploads(files)
-    params = ""
     if pending:
         ok, errors, notices = await _ingest_files(
             db, doc, pending, category=category if category in FILE_CATEGORIES else "original",
             uploader=uploader,
         )
-        bits = []
         if ok:
             bits.append(f"up_ok={ok}")
         if errors:
             bits.append("up_err=" + quote("；".join(errors)))
         if notices:
             bits.append("up_note=" + quote("；".join(notices)))
-        if bits:
-            params = "?" + "&".join(bits)
 
+    params = ("?" + "&".join(bits)) if bits else ""
     return RedirectResponse(f"/docs/{doc.id}{params}", status_code=303)
 
 
-# ---------------------------------------------------------------- 来文登记（从发文一键导入）
+# ---------------------------------------------------------------- 从发文导入（旧入口，保留兼容）
 
 
 @router.get("/new/from-issued")
@@ -254,13 +342,13 @@ def doc_new_from_issued(
     dept: str = "",
     issued_id: int = 0,
 ):
-    """来文登记选择页：默认当前用户科室，可切换；选中一条发文后右侧预填事件表单。"""
+    """发文选择页（旧入口）：默认当前用户科室，可切换；选中一条发文后右侧预填事件表单。"""
     user = request.state.user or {}
     all_depts = [
         d.name for d in db.query(Department).filter_by(active=True).order_by(Department.sort).all()
     ]
     my_dept = isvc.user_dept(user)
-    # 普通用户锁定本科室，管理员可切换到任意科室查看其来文
+    # 普通用户锁定本科室，管理员可切换到任意科室查看其待接收发文
     view_dept = dept.strip() if isvc.is_manager(user) and dept.strip() else my_dept
     rows = isvc.visible_issued(db, user)
     if view_dept and isvc.is_manager(user):
@@ -311,7 +399,7 @@ async def doc_create_from_issued(
     remark: str = Form(""),
     is_private: str = Form(""),
     allowed_viewers: list[str] = Form([]),
-    receive_dept: str = Form(""),  # 管理员切换科室查看来文时，回执记到该科室
+    receive_dept: str = Form(""),  # 管理员切换科室查看发文时，回执记到该科室
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -362,7 +450,7 @@ async def doc_create_from_issued(
     )
     isvc.mark_received(row, receipt_dept)
     oplog.log(db, entity="doc", entity_id=doc.id, entity_label=doc.title,
-              action="create", summary=f"从来文「{row.title}」导入生成事件「{doc.title}」",
+              action="create", summary=f"从发文「{row.title}」导入生成事件「{doc.title}」",
               detail=f"复制附件 {copied} 个", operator=user.username if user else "")
     db.commit()
     db.refresh(doc)
@@ -707,25 +795,43 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
     dues = form.getlist("due")
     prios = form.getlist("priority")
     deliverables = form.getlist("deliverable")
+    deliv_jsons = form.getlist("deliv_json")  # 每行交付物清单 JSON：[{name, required}]
     contents = form.getlist("content")  # 每行的任务内容（可留空）
     type_sel = form.getlist("type_id")  # 每行选的任务类型
 
     def pick(seq, i, default=""):
         return seq[i].strip() if i < len(seq) else default
 
+    def parse_deliv(i: int) -> list[dict]:
+        """拆一行交付物清单；非法 JSON 当空（不阻断拆解，只是不建材料项）。"""
+        raw = pick(deliv_jsons, i)
+        if not raw:
+            return []
+        try:
+            data = json.loads(raw)
+            return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+        except (ValueError, TypeError):
+            return []
+
     # 只认**启用中**的类型，且按 id 严格映射 —— 提交上来的 id 一律不当信任
     type_by_id = {str(t.id): t for t in adm.list_task_types(db, only_active=True)}
 
     # 先整批校验、再落库：宁可整批退回，也不要建一半（半成品撤起来更麻烦）。
-    # 只校验**手填**的时限：没填时回落成事件时限，那是补登记历史文，过去日期是正常的。
     problems: list[str] = []
     for i, raw_title in enumerate(titles):
         if not (raw_title or "").strip():
             continue
-        # 拆解行的「完成时限」默认沿用事件时限，老事件/补登事件必然早于今天，
-        # 不能用「今天」去卡（否则沿用默认时限提交会被整批退回）。时限只作为
-        # 展示字段，不在拆解环节做早晚校验——这是与改动前一致的行为。
         err = val.check_task_fields(db, owner=pick(owners, i), dept=pick(depts, i))
+        if not err:
+            # 时限只查**手填**的那一份：拆解行默认预填事件时限，提交值等于事件时限
+            # 说明用户没动过——补登历史文（过去收的文）时限本来就在过去，不能拦。
+            # 真改了才以「事件收文日期」为基准查先后（G2-8），不是拿今天卡。
+            # 2026-12-06 修正：11-09 修回归时把这段整块删了，连手填的也一起不校验。
+            due_val = _as_date(pick(dues, i))
+            if due_val and due_val != doc.deadline:
+                err = val.check_date_range(
+                    due_val, issue=doc.received_date, issue_label="收文日期"
+                )
         if err:
             problems.append(f"第 {i + 1} 行 {err}")
     if problems:
@@ -745,11 +851,17 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
 
         due_date = _as_date(pick(dues, i)) or doc.deadline
         ttype = type_by_id.get(pick(type_sel, i))
+        deliverable_items = parse_deliv(i)
+        # 清单里的名称拼成文本兼容旧展示（打印稿/详情仍读 deliverable）
+        deliverable_text = "、".join(
+            str(x.get("name") or "").strip() for x in deliverable_items
+            if str(x.get("name") or "").strip()
+        ) or pick(deliverables, i)
         task = Task(
             code=svc.next_task_code(db),
             title=title,
             content=pick(contents, i),
-            deliverable=pick(deliverables, i),
+            deliverable=deliverable_text,
             doc_id=doc.id,
             relation="normal",
             type_id=ttype.id if ttype else None,
@@ -768,6 +880,10 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
         )
         db.add(task)
         db.flush()
+
+        # 拆解时配置的交付物 → 落成佐证材料项（带必交标记），办理页直接按清单上传
+        if deliverable_items:
+            svc.add_deliverables(db, task, deliverable_items)
 
         # 选了任务类型 → 按该类型的固定步骤一次铺好整套阶段（时限自动倒排）
         applied = []

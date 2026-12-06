@@ -1,14 +1,18 @@
-0.13.0
+0.14.0
 # 更新说明（给用系统的人看）
-- 新增「发文 / 来文」闭环：有发文授权的科室可登记发文、上传附件、指定接收科室；收件科室在「新增事件」里选「来文登记」，一键把发文导入成事件并复制附件，免去重复录入。
-- 顶部新增「未接收来文」提醒：发给自己科室、但还没导入的发文会在页面顶端提示，点一下直达来文登记；导入后自动消失。多人多科室互不干扰。
-- 发文表单升级：接收科室改为左右穿梭栏选择（支持搜索、双击、按钮），拖入文件可按文件名自动填标题；编辑/保存已修复不再报 500。
-- 新增 Linux 部署支持：提供 Linux 全量包 + 一键安装脚本 + systemd 自启，已在麒麟 V10 内网服务器真机跑通；中文傻瓜手册与实战案例一并附上。
-- 全量包命名改为 `_FULL_`（如 `任务管理系统_v0.13.0_FULL_xxx.zip`），跟增量「升级包」区分开。
+- 新增「资产管理」模块：四视图（总览 / 出入库 / 维修 / 报废），资产详情右侧抽屉，单据驱动台账（入库/出库/领用/借用/送修/报废，状态由单据推导）。全院设一个「物资仓库」科室统一出入库，其它科室只能申领、报修、报废申请，仓库督办确认/审批。
+- 资产支持一单多台、维修验收自动生成返回单、报废驳回精确回滚、逾期借用提醒、Excel 导入导出；测试用的 54 台资产数据已按新规则重建（仓库在库 15、各科室在用 19、借用 3、维修中 3、待报废 3、已报废 3 等）。
+- 业务模块授权推广到全站 7 个模块（任务台账 / 事件登记 / 发文登记 / 资产管理 / 档案库 / 周期任务定义 / 打印中心）。权限跟着人员走：未绑账号的账号啥模块都进不去，督办自动吃本科室已开通的模块，办理人按科室∩个人勾选；管理员在「后台 → 模块授权」逐个开关，改完即时生效。
+- 无权限时侧栏隐藏入口、直接输地址回首页并提示，不再抛 403；首页无任务权限时显示「可用模块」导航页，不泄露台账字段。跨模块的打印/导出/新增事件按钮按权限显隐。
+- 交付物改成必交：拆解行可勾「必交」，上传真实附件才算交齐，缺项时办结/提交审核会被拦住并列出名称；管理员可强制跳过并留痕。老任务不受影响（老材料项默认选交）。
+- 后台人员/科室页改「查看 / 编辑」两态，点编辑才出输入框；科室面板撤掉「发文授权」列，发文权限统一收口到「模块授权」页。
+- 数据备份文件名带版本号（如 `backup_20261206_100756_v0.14.0.zip`），备份包内说明也写系统版本；老格式继续兼容。
+- 「从发文导入」并入「新增事件」：事件表单上方直接选待接收发文带入，不用再跳单独页面；拆解时限校验恢复（以事件收文日期为基准，只校验手填的值）。旧入口保留供一份发文拆多个事件。
 
 # 技术变更（给维护者看）
-- 新增 2 个迁移（共 14 个）：m_0012 建 issued_docs / issued_files 并给 departments 加 can_issue 列；m_0013 给 issued_docs 加 received_depts 列（按科室记回执，多科室互不影响）。老库升级零风险，只加表加列。
-- 新文件：app/routers/issued.py、app/services/issued_service.py、templates/issued/*、templates/docs_from_issued.html、static/js/issued_autofill.js；修 app/routers/issued.py 的 `_username()` 兼容 dict/ORM，解决编辑/删除发文 500。
-- 双平台（一份源码两套脚本）：Windows 走 make_release.py、Linux 走 make_release_linux.py，共用 _VERSION.txt 版本号；deploy/linux/ 6 个 sh（ASCII+LF+0755）；修 app/seed.py Python 3.14 缩进错误。
-- 全量包命名：make_release.py → `任务管理系统_v版本_FULL_时间戳.zip`；make_release_linux.py → `任务管理系统_v版本_Linux_FULL_时间戳.zip`；"升级包/更新包"专指 make_update_pkg 增量包。
-- 版本号 0.12.0 → 0.13.0（_VERSION.txt 与 app/__init__.py 同步）；已 commit + tag v0.13.0。
+- 新增 7 个迁移（共 21 个）：m_0014 交付物必交列；m_0015~m_0018 资产七表（assets/asset_logs/asset_repairs/asset_scraps/asset_files/asset_moves/asset_move_items）+ 幂等加列；m_0019 模块授权两表（dept_modules/staff_modules）按现状初始化；m_0020 全站 7 模块按现状全开（升级当天没人被误关）。全部只加表加列，不删业务数据。
+- 新文件：app/routers/assets.py、app/services/asset_service.py、app/services/perm_service.py、templates/assets/*、static/css/assets.css、static/js/assets.js、templates/admin/modules.html、templates/no_module.html、static/js/deliverables.js。
+- 权限判定唯一入口 `app/services/perm_service.py::allowed_modules`；中间件算 `request.state.modules`，模板 `can_use()`、路由 `require_module()` 都读它。后台 7 个权限点（staffs/dicts/types/assets/system/backup/danger）不掺科室。
+- 全局配置 `settings.asset_store_dept`（后台「模块授权」页顶部设置，正式库为「物资仓库」）；`is_store`/`store_dept` 由中间件写进 user 快照，权限函数只读快照不查库。
+- 新增 `tests/review/test_assets_e2e.py`（145/145）、`test_module_grants_e2e.py`（84/84）、`test_deliverable_required.py`、`test_doc_import_merge_e2e.py`（32/32）；G2-8 守卫测试 39/39 转绿。14 套回归全绿。
+- 版本号 0.13.0 → 0.14.0（_VERSION.txt 与 app/__init__.py 同步）；已 commit + tag v0.14.0。

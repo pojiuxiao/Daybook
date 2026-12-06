@@ -13,13 +13,14 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.auth import require_module
 from app.database import get_db
 from app.models import DocFile, IncomingDoc
 from app.qparams import qint
 from app.services import archive
 from app.templating import templates
 
-router = APIRouter(tags=["archive"])
+router = APIRouter(tags=["archive"], dependencies=[Depends(require_module("archive"))])
 
 KINDS = {
     "image": ("图片", [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic"]),

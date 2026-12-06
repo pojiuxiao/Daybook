@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}导入预览 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>导入预览</h1>
+    <div class="sub">共解析 {{ total }} 条。确认后写库；编号与现有资产重复的会跳过。</div>
+  </div>
+  <div class="btn-row"><a class="btn" href="/assets/import">重新上传</a></div>
+</div>
+
+{% for e in errors %}<div class="flash err">{{ e }}</div>{% endfor %}
+
+{% if rows %}
+<div class="table-wrap">
+  <table class="grid">
+    <thead><tr><th class="num">行</th><th>编号</th><th>名称</th><th>分类</th><th>科室</th><th>领用人</th><th>状态</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="num">{{ r._row }}</td>
+        <td class="nowrap">{{ r.code or '<自动生成>' }}</td>
+        <td>{{ r.name }}</td>
+        <td>{{ r.category or '—' }}</td>
+        <td>{{ r.dept or '—' }}</td>
+        <td>{{ r.custodian or '—' }}</td>
+        <td>{{ {'in_stock':'在库','in_use':'在用','repairing':'维修中','scrapped':'已报废'}.get(r.status, '在库') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if total > rows | length %}<div class="hint" style="margin-top:8px;">仅预览前 {{ rows | length }} 条，确认时会导入全部 {{ total }} 条。</div>{% endif %}
+
+<form method="post" action="/assets/import/confirm" style="margin-top:16px;">
+  <input type="hidden" name="rows_json" value='{{ rows_json | e }}'>
+  <button class="btn primary" type="submit" onclick="return confirm('确认导入 {{ total }} 条资产？');">确认导入 {{ total }} 条</button>
+  <a class="btn" href="/assets/import">取消</a>
+</form>
+{% else %}
+<div class="flash err">没有解析到有效数据行，请检查 Excel 内容。</div>
+{% endif %}
+{% endblock %}

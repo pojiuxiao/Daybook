@@ -314,7 +314,9 @@ def test_http() -> None:
         r = s.get(f"{base}/admin/system", timeout=10, proxies=no_proxy)
         check("系统运维页 200", r.status_code == 200, str(r.status_code))
         check("页面出现「代码升级」卡片", "代码升级" in r.text)
-        check("页面显示当前版本", "0.7.0" in r.text)
+        from app.services.version_service import current_version
+
+        check("页面显示当前版本", current_version() in r.text, current_version())
         check("页面有上传表单", 'action="/admin/system/upgrade/check"' in r.text)
         check("页面渲染无 undefined", "undefined" not in r.text)
 

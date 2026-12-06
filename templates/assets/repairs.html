@@ -1,0 +1,69 @@
+{% extends "assets/_shell.html" %}
+{% from "assets/_macros.html" import i, pill, money %}
+
+{% block asset_body %}
+<section class="metric-strip" aria-label="维修指标">
+  <div class="metric"><span>维修中</span><strong>{{ metrics.repairing }}<small>单</small></strong><em class="warn">等待维修方处理</em></div>
+  <div class="metric"><span>待验收</span><strong>{{ metrics.accepting }}<small>单</small></strong><em>维修完成，等待验收</em></div>
+  <div class="metric"><span>已完成</span><strong>{{ metrics.done }}<small>单</small></strong><em class="up">验收通过并返回闲置</em></div>
+  <div class="metric"><span>维修费用</span><strong>{{ '{:,.0f}'.format(metrics.cost) }}<small>元</small></strong><em>累计登记金额</em></div>
+</section>
+
+<section class="panel records-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      <span class="panel-idx">01</span>
+      <div><h2>维修工单</h2><p>共 {{ rows|length }} 单 · 按送修时间倒序</p></div>
+    </div>
+    <div class="search">
+      {{ i('search', 13) }}
+      <input id="repairSearch" type="search" placeholder="搜索单号 / 资产 / 故障" aria-label="搜索维修工单">
+    </div>
+  </div>
+  <div class="chip-row" id="repairChips">
+    <button class="chip active" type="button" data-filter="all">全部 <em>{{ rows|length }}</em></button>
+    <button class="chip" type="button" data-filter="repairing">维修中</button>
+    <button class="chip" type="button" data-filter="accepting">待验收</button>
+    <button class="chip" type="button" data-filter="done">已完成</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:118px">维修单号</th>
+          <th>资产</th>
+          <th style="width:240px">故障描述</th>
+          <th style="width:122px" class="hide-md">维修方</th>
+          <th style="width:96px">送修日期</th>
+          <th style="width:88px">状态</th>
+          <th style="width:82px">费用</th>
+          <th style="width:34px" aria-label="详情"></th>
+        </tr>
+      </thead>
+      <tbody id="repairRows">
+        {% for r in rows %}
+        <tr data-status="{{ r.status }}"
+            data-drawer-url="/assets/repairs/{{ r.id }}/drawer"
+            data-search="{{ (r.code ~ ' ' ~ r.asset_name ~ ' ' ~ r.asset_code ~ ' ' ~ r.fault ~ ' ' ~ r.vendor) | lower }}">
+          <td class="code">{{ r.code }}</td>
+          <td>
+            <span class="cell-main">{{ r.asset_name }}</span>
+            <span class="cell-sub">{{ r.asset_code }}</span>
+          </td>
+          <td class="fault">{{ r.fault }}</td>
+          <td class="hide-md">{{ r.vendor }}</td>
+          <td class="mono">{{ r.sent.strftime('%Y-%m-%d') if r.sent else '—' }}</td>
+          <td>{{ pill(r.status, r.status_label) }}</td>
+          <td class="mono">{{ '保内' if r.cost == 0 else '¥{:,.0f}'.format(r.cost) }}</td>
+          <td class="row-go">{{ i('chevron', 13) }}</td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}
+        <tr><td colspan="8"><div class="empty">{{ i('wrench', 26) }}<p>还没有维修工单</p><p class="hint">点右上「新建报修」开始</p></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot"><span>共 {{ rows|length }} 单</span><span>0 元表示保内维修</span></div>
+</section>
+{% endblock %}

@@ -88,6 +88,10 @@ results.append(('/admin/staffs 新布局', {
     '新增人员标题在': '新增人员' in _s,
     '有搜索框': 'name="kw"' in _s,
     '有登录账号列': '登录账号' in _s,
+    # 2026-12-05：人员表改「查看 / 编辑」两态，不再一进页面就是满屏输入框
+    '姓名列为查看态文字': 'class="cell-text"' in _s,
+    '行内编辑入口存在': 'data-row-edit="staff-' in _s and 'data-edit' in _s,
+    '查看态保留编辑按钮、保存按钮默认隐藏': 'btn-edit' in _s and 'btn-save' in _s,
 }))
 # 字典页改成「点行选中 → 右栏编辑」：「同步历史」只在选中后的编辑面板里，
 # 所以要带 ?sel= 再取一次页面。

@@ -124,7 +124,12 @@ for path, label in PAGES.items():
     html_cache[path] = resp.text if resp.status_code == 200 else ""
     check(f"{label} 正常渲染（{path}）", resp.status_code == 200, f"status={resp.status_code}")
 
+# /admin/system 例外：这一页会渲染 _VERSION.txt 里的**历史更新说明**（发布过哪版、改了什么），
+# 那是发布记录不是界面文案，历史版本里写过的「来文」不回溯改，所以这页不参与零残留断言。
+SKIP_RESIDUE = {"/admin/system"}
 for path, label in PAGES.items():
+    if path in SKIP_RESIDUE:
+        continue
     check(f"{label} 已无「{OLD}」字样", OLD not in html_cache.get(path, ""), path)
 
 # 这些页面本来就该出现「事件登记」这个词

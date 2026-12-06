@@ -46,8 +46,17 @@ def _ensure_columns() -> None:
         # 发文权限（2026-11-30）：默认关闭，后台科室管理里勾选才开放
         "departments": {"active": "BOOLEAN NOT NULL DEFAULT 1",
                         "can_issue": "BOOLEAN NOT NULL DEFAULT 0"},
-        # 来文接收回执（2026-11-30）：已一键导入过的接收科室，默认空 = 都还没接收
+        # 发文接收回执（2026-11-30）：已一键导入过的接收科室，默认空 = 都还没接收
         "issued_docs": {"received_depts": "VARCHAR(500) NOT NULL DEFAULT ''"},
+        # 交付物必交标记（2026-12-02）：老材料项默认选交，历史任务不受新校验影响
+        "task_attachments": {"required": "BOOLEAN NOT NULL DEFAULT 0"},
+        # 资产单据化（2026-12-04）：状态改为单据推导快照，加预计归还日和末次单据
+        "assets": {
+            "expected_return": "DATE",
+            "last_move_id": "INTEGER",
+        },
+        "asset_repairs": {"send_move_id": "INTEGER", "back_move_id": "INTEGER"},
+        "asset_scraps": {"move_id": "INTEGER"},
         "staffs": {"active": "BOOLEAN NOT NULL DEFAULT 1"},
         # 任务类型（v0.6.0）：任务挂类型、阶段带承办科室
         "tasks": {"type_id": "INTEGER"},

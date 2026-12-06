@@ -1,0 +1,115 @@
+{% from "assets/_macros.html" import i, pill, money %}
+<div class="drawer-head">
+  <div>
+    <p class="drawer-kicker">{{ code }} · 报废申请</p>
+    <h2>{{ asset.name if asset else '（资产已删除）' }}</h2>
+    <div class="drawer-badges">
+      {{ pill(row.status, row.status_label) }}
+      <span class="drawer-cat">{{ asset.code if asset else '—' }}</span>
+    </div>
+  </div>
+  <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+</div>
+
+{% if row.status == 'pending' and can_approve_scrap %}
+<div class="drawer-actions">
+  <form method="post" action="/assets/scraps/{{ row.id }}/approve" class="inline">
+    <button class="drawer-action" type="submit">{{ i('check', 14) }}<span>审批通过</span></button>
+  </form>
+  <button class="drawer-action danger" type="button"
+          data-action-post="/assets/scraps/{{ row.id }}/reject"
+          data-action-title="驳回 {{ code }}"
+          data-action-sub="驳回后资产恢复到申请前的状态。"
+          data-action-reason="1">{{ i('close', 14) }}<span>驳回</span></button>
+</div>
+{% elif row.status == 'approved' and can_operate %}
+<div class="drawer-actions">
+  <button class="drawer-action" type="button"
+          data-action-post="/assets/scraps/{{ row.id }}/dispose"
+          data-action-title="报废处置 {{ code }}"
+          data-action-sub="处置后生成报废出库单，资产转为已报废（终态，不可回退）。"
+          data-action-field="method" data-action-field-label="处置方式"
+          data-action-field-placeholder="如：报废回收 / 交资产科统一处理"
+          data-action-reason="0">{{ i('trash', 14) }}<span>处置</span></button>
+</div>
+{% endif %}
+
+<div class="drawer-body">
+  <section class="drawer-section">
+    <h3>申请信息</h3>
+    <div class="detail-grid">
+      <div class="detail-item"><span>申请人</span><b>{{ row.applied_by or '—' }}</b></div>
+      <div class="detail-item"><span>申请日期</span><b class="mono">{{ row.apply_date.strftime('%Y-%m-%d') if row.apply_date else '—' }}</b></div>
+      <div class="detail-item"><span>资产编号</span><b class="mono">{{ asset.code if asset else '—' }}</b></div>
+      <div class="detail-item"><span>资产原值</span><b class="mono">{{ money(value) }}</b></div>
+      <div class="detail-item wide"><span>报废原因</span><b>{{ row.reason or '—' }}</b></div>
+    </div>
+  </section>
+
+  <section class="drawer-section">
+    <h3>流程</h3>
+    <div class="history-row">
+      <span class="h-date">{{ row.apply_date.strftime('%m/%d') if row.apply_date else '—' }}</span>
+      <span class="h-main">申请 · {{ row.applied_by or '—' }}</span>
+      <span class="h-status">{{ pill('done', '已完成') }}</span>
+    </div>
+    <div class="history-row">
+      <span class="h-date">{{ row.approve_date.strftime('%m/%d') if row.approve_date else '—' }}</span>
+      <span class="h-main">
+        {% if row.status == 'rejected' %}审批 · 驳回{% else %}审批{% if row.approver %} · {{ row.approver }}{% endif %}{% endif %}
+      </span>
+      <span class="h-status">
+        {% if row.status == 'rejected' %}{{ pill('rejected', '已驳回') }}
+        {% elif row.status in ('approved', 'disposed') %}{{ pill('done', '已通过') }}
+        {% else %}{{ pill('pending', '待审批') }}{% endif %}
+      </span>
+    </div>
+    <div class="history-row">
+      <span class="h-date">{{ row.disposal_date.strftime('%m/%d') if row.disposal_date else '—' }}</span>
+      <span class="h-main">处置{% if row.disposal_method %} · {{ row.disposal_method }}{% endif %}</span>
+      <span class="h-status">
+        {% if row.status == 'disposed' %}{{ pill('disposed', '已处置') }}
+        {% elif row.status == 'approved' %}{{ pill('pending', '待处置') }}
+        {% else %}<span class="muted small">—</span>{% endif %}
+      </span>
+    </div>
+  </section>
+
+  {% if row.status == 'rejected' and row.reject_reason %}
+  <section class="drawer-section">
+    <h3>驳回原因</h3>
+    <p class="empty-line">{{ row.reject_reason }}</p>
+  </section>
+  {% endif %}
+
+  {% if move %}
+  <section class="drawer-section">
+    <h3>关联单据</h3>
+    <div class="history-row">
+      <span class="h-date">{{ move.move_date.strftime('%m/%d') if move.move_date else '—' }}</span>
+      <span class="h-main"><span class="type out">出库</span>{{ move.code }} · {{ move.kind_label }}</span>
+      <span class="h-status">{{ pill(move.status, move.status_label) }}</span>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if logs %}
+  <section class="drawer-section">
+    <h3>资产变动</h3>
+    {% for g in logs %}
+    <div class="history-row">
+      <span class="h-date">{{ g.created_at.strftime('%m/%d') if g.created_at else '—' }}</span>
+      <span class="h-main">{{ g.detail or g.action_label }}</span>
+      <span class="h-status">{{ g.operator or '' }}</span>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if asset %}
+  <p class="drawer-foot-note">
+    申请于 {{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '—' }} ·
+    <a href="javascript:void(0)" data-drawer="{{ asset.id }}">查看资产详情 →</a>
+  </p>
+  {% endif %}
+</div>

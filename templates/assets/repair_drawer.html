@@ -1,0 +1,116 @@
+{% from "assets/_macros.html" import i, pill, money %}
+<div class="drawer-head">
+  <div>
+    <p class="drawer-kicker">{{ code }} · 维修工单</p>
+    <h2>{{ asset.name if asset else '（资产已删除）' }}</h2>
+    <div class="drawer-badges">
+      {{ pill(row.status, row.status_label) }}
+      <span class="drawer-cat">{{ asset.code if asset else '—' }}</span>
+    </div>
+  </div>
+  <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+</div>
+
+{% if row.status == 'repairing' and can_manage %}
+<div class="drawer-actions">
+  <button class="drawer-action" type="button"
+          data-action-post="/assets/repairs/{{ row.id }}/finish"
+          data-action-title="登记维修完成 {{ code }}"
+          data-action-sub="登记后进入待验收，验收通过才回到闲置。"
+          data-action-field="result" data-action-field-label="维修结果"
+          data-action-field-placeholder="如：已更换电源模块"
+          data-action-reason="0">{{ i('check', 14) }}<span>登记完成</span></button>
+  <button class="drawer-action danger" type="button"
+          data-action-post="/assets/repairs/{{ row.id }}/cancel"
+          data-action-title="取消维修 {{ code }}"
+          data-action-sub="取消会冲销送修单，资产回到报修前状态。"
+          data-action-reason="1">{{ i('close', 14) }}<span>取消维修</span></button>
+</div>
+{% elif row.status == 'accepting' and can_manage %}
+<div class="drawer-actions">
+  <form method="post" action="/assets/repairs/{{ row.id }}/accept" class="inline">
+    <button class="drawer-action" type="submit">{{ i('check', 14) }}<span>验收通过</span></button>
+  </form>
+  <button class="drawer-action danger" type="button"
+          data-action-post="/assets/repairs/{{ row.id }}/cancel"
+          data-action-title="取消维修 {{ code }}"
+          data-action-sub="取消会冲销送修单，资产回到报修前状态。"
+          data-action-reason="1">{{ i('close', 14) }}<span>取消维修</span></button>
+</div>
+{% endif %}
+
+<div class="drawer-body">
+  <section class="drawer-section">
+    <h3>送修信息</h3>
+    <div class="detail-grid">
+      <div class="detail-item"><span>报修人</span><b>{{ row.reported_by or '—' }}</b></div>
+      <div class="detail-item"><span>送修日期</span><b class="mono">{{ row.report_date.strftime('%Y-%m-%d') if row.report_date else '—' }}</b></div>
+      <div class="detail-item"><span>维修方</span><b>{{ row.vendor or '—' }}</b></div>
+      <div class="detail-item"><span>维修费用</span><b class="mono">{{ '保内' if cost == 0 else money(cost) }}</b></div>
+      <div class="detail-item wide"><span>故障描述</span><b>{{ row.fault or '—' }}</b></div>
+      <div class="detail-item wide"><span>维修结果</span><b>{{ row.result or '—' }}</b></div>
+      <div class="detail-item"><span>资产原值</span><b class="mono">{{ money(value) }}</b></div>
+      <div class="detail-item"><span>完成日期</span><b class="mono">{{ row.finished_date.strftime('%Y-%m-%d') if row.finished_date else '—' }}</b></div>
+    </div>
+  </section>
+
+  <section class="drawer-section">
+    <h3>流程</h3>
+    <div class="history-row">
+      <span class="h-date">{{ row.report_date.strftime('%m/%d') if row.report_date else '—' }}</span>
+      <span class="h-main">送修{% if row.reported_by %} · {{ row.reported_by }}{% endif %}</span>
+      <span class="h-status">{{ pill('done', '已完成') }}</span>
+    </div>
+    <div class="history-row">
+      <span class="h-date">{{ row.finished_date.strftime('%m/%d') if row.finished_date else '—' }}</span>
+      <span class="h-main">维修完成{% if row.result %} · {{ row.result }}{% endif %}</span>
+      <span class="h-status">
+        {% if row.status in ('accepting', 'done') %}{{ pill('done', '已完成') }}
+        {% elif row.status == 'cancelled' %}{{ pill('cancelled', '已取消') }}
+        {% else %}{{ pill('pending', '待登记') }}{% endif %}
+      </span>
+    </div>
+    <div class="history-row">
+      <span class="h-date">—</span>
+      <span class="h-main">验收返回</span>
+      <span class="h-status">
+        {% if row.status == 'done' %}{{ pill('done', '已验收') }}
+        {% elif row.status == 'accepting' %}{{ pill('pending', '待验收') }}
+        {% else %}<span class="muted small">—</span>{% endif %}
+      </span>
+    </div>
+  </section>
+
+  {% if send_move or back_move %}
+  <section class="drawer-section">
+    <h3>关联单据</h3>
+    {% for m in [send_move, back_move] if m %}
+    <div class="history-row">
+      <span class="h-date">{{ m.move_date.strftime('%m/%d') if m.move_date else '—' }}</span>
+      <span class="h-main"><span class="type {{ 'in' if m.direction == 'in' else 'out' }}">{{ '入库' if m.direction == 'in' else '出库' }}</span>{{ m.code }} · {{ m.kind_label }}</span>
+      <span class="h-status">{{ pill(m.status, m.status_label) }}</span>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if logs %}
+  <section class="drawer-section">
+    <h3>资产变动</h3>
+    {% for g in logs %}
+    <div class="history-row">
+      <span class="h-date">{{ g.created_at.strftime('%m/%d') if g.created_at else '—' }}</span>
+      <span class="h-main">{{ g.detail or g.action_label }}</span>
+      <span class="h-status">{{ g.operator or '' }}</span>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if asset %}
+  <p class="drawer-foot-note">
+    建单于 {{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '—' }} ·
+    <a href="javascript:void(0)" data-drawer="{{ asset.id }}">查看资产详情 →</a>
+  </p>
+  {% endif %}
+</div>

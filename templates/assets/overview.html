@@ -1,0 +1,154 @@
+{% extends "assets/_shell.html" %}
+{% from "assets/_macros.html" import i, pill, warranty, person, money %}
+
+{% block asset_body %}
+<section class="kpi-panel" aria-label="资产概览指标">
+  <div class="kpi">
+    <div class="kpi-label"><i></i>资产总数</div>
+    <div class="kpi-value"><span data-count="{{ stats.total }}">{{ stats.total }}</span><span class="unit">项</span></div>
+    <div class="kpi-meta">覆盖 {{ categories_used }} 个分类</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label"><i class="green"></i>在用</div>
+    <div class="kpi-value"><span data-count="{{ stats.counts.get('in_use', 0) }}">{{ stats.counts.get('in_use', 0) }}</span><span class="unit">项</span></div>
+    <div class="kpi-meta">占比 {{ ((stats.counts.get('in_use', 0) / stats.total * 100) | round(0, 'floor') | int) if stats.total else 0 }}%</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label"><i class="amber"></i>维修中</div>
+    <div class="kpi-value"><span data-count="{{ stats.counts.get('repairing', 0) }}">{{ stats.counts.get('repairing', 0) }}</span><span class="unit">项</span></div>
+    <div class="kpi-meta">
+      {% if stats.repair_accepting %}<span class="warn">{{ stats.repair_accepting }} 单待验收</span>
+      {% else %}<span>暂无待验收</span>{% endif %}
+    </div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label"><i class="rust"></i>待报废</div>
+    <div class="kpi-value"><span data-count="{{ stats.counts.get('pending_scrap', 0) }}">{{ stats.counts.get('pending_scrap', 0) }}</span><span class="unit">项</span></div>
+    <div class="kpi-meta"><span class="risk">原值 {{ money(stats.scrap_value) }}</span></div>
+  </div>
+</section>
+
+<div class="overview-grid">
+  <section class="panel table-panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-idx">01</span>
+        <div>
+          <h2>资产清单</h2>
+          <p id="assetPanelMeta">按编号排序 · 共 {{ assets|length }} 项</p>
+        </div>
+      </div>
+      <div class="search">
+        {{ i('search', 13) }}
+        <input id="assetSearch" type="search" placeholder="搜索名称 / 编号 / 使用人" aria-label="搜索资产">
+        <kbd>/</kbd>
+      </div>
+    </div>
+
+    <div class="chip-row" id="assetChips">
+      <button class="chip active" type="button" data-filter="all">全部 <em>{{ assets|length }}</em></button>
+      {% for key, label, n in statuses %}
+      {% if n %}<button class="chip" type="button" data-filter="{{ key }}">{{ label }} <em>{{ n }}</em></button>{% endif %}
+      {% endfor %}
+      {% if focus == 'warranty' %}
+      <button class="chip" type="button" data-filter="warranty">质保 60 天内 <em>!</em></button>
+      {% endif %}
+    </div>
+
+    <div class="table-wrap">
+      <table class="t-assets">
+        <thead>
+          <tr>
+            <th style="width:104px">资产编号</th>
+            <th>资产名称</th>
+            <th style="width:88px" class="hide-md">分类</th>
+            <th style="width:84px">状态</th>
+            <th style="width:94px">使用人</th>
+            <th style="width:122px" class="hide-sm">位置</th>
+            <th style="width:120px" class="hide-md">保修</th>
+            <th style="width:62px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="assetRows">
+          {% for a in assets %}
+          <tr data-id="{{ a.id }}" data-code="{{ a.code }}" data-status="{{ a.status }}"
+              data-warranty="{{ a.warranty_state }}" data-stale="{{ 1 if a.id in stale_ids else 0 }}"
+              data-search="{{ (a.code ~ ' ' ~ a.name ~ ' ' ~ a.category ~ ' ' ~ a.status_label ~ ' ' ~ a.custodian ~ ' ' ~ a.dept ~ ' ' ~ a.location ~ ' ' ~ a.sn ~ ' ' ~ a.supplier) | lower }}">
+            <td class="code">{{ a.code }}</td>
+            <td>
+              <span class="cell-main" title="{{ a.name }}">{{ a.name }}</span>
+              <span class="cell-sub">{{ a.sn or a.brand or '—' }}{% if a.status == 'pending_in' %} · 待入库{% endif %}</span>
+            </td>
+            <td class="hide-md"><span class="cat">{{ a.category or '未分类' }}</span></td>
+            <td>{{ pill(a.status, a.status_label) }}</td>
+            <td>{{ person(a.custodian, a.id) }}</td>
+            <td class="loc hide-sm">{{ a.location or '—' }}</td>
+            <td class="hide-md">{{ warranty(a, today) }}</td>
+            <td><button class="row-action" type="button" data-drawer="{{ a.id }}">详情 {{ i('chevron', 10) }}</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="panel-foot">
+      <span id="assetFootMeta">显示 {{ [assets|length, 8] | min }} / {{ assets|length }} 项</span>
+      <button class="link-btn" type="button" id="assetExpand">展开全部 {{ i('chevron', 11) }}</button>
+    </div>
+  </section>
+
+  <aside class="rail">
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="panel-idx">02</span>
+          <div><h2>待处理</h2><p>按紧急程度排序</p></div>
+        </div>
+        <span class="pending-count">{{ pending | sum(attribute='n') if pending else 0 }}</span>
+      </div>
+      <div class="task-list">
+        {% if pending %}
+        {% for p in pending %}
+        <a class="task" href="{{ p.href }}">
+          <span class="task-ico {{ p.tone }}">{{ i(p.icon, 14) }}</span>
+          <span class="task-body"><strong>{{ p.title }}</strong><small>{{ p.sub }}</small></span>
+          <span class="task-num">{{ p.n }}</span>
+          <span class="task-arrow">{{ i('chevron', 12) }}</span>
+        </a>
+        {% endfor %}
+        {% else %}
+        <div class="empty">
+          {{ i('check', 26) }}
+          <p>全部处理完毕</p>
+          <p class="hint">没有待确认、待验收或待审批的事项</p>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="panel-idx">03</span>
+          <div><h2>近 7 日流转</h2><p>入库 / 出库笔数</p></div>
+        </div>
+        <div class="legend"><span><i class="in"></i>入库</span><span><i class="out"></i>出库</span></div>
+      </div>
+      <div class="chart-body">
+        {% set maxv = ([chart | map(attribute='in') | max, chart | map(attribute='out') | max, 1] | max) %}
+        <div class="chart">
+          {% for p in chart %}
+          <div class="bar-group {{ 'today' if p.today }}">
+            <span class="bar in" style="height: {{ (p.in / maxv * 100) | round(0, 'floor') | int }}%" title="{{ p.label }} 入库 {{ p.in }} 笔"></span>
+            <span class="bar out" style="height: {{ (p.out / maxv * 100) | round(0, 'floor') | int }}%" title="{{ p.label }} 出库 {{ p.out }} 笔"></span>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="chart-labels">
+          {% for p in chart %}<span class="{{ 'today' if p.today }}">{{ p.label }}</span>{% endfor %}
+        </div>
+        <div class="chart-foot"><span>入库 <b>{{ chart_in }}</b> 笔</span><span>出库 <b>{{ chart_out }}</b> 笔</span></div>
+      </div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

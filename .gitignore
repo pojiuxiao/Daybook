@@ -52,6 +52,7 @@ tests/review/_*shots/
 tests/review/_flow_out/
 tests/review/wb_login_*/
 tests/review/_restore_report.txt
+tests/review/_gen_*_shot.py
 reset_admin_pw.py
 _checkuser_tmp.py
 tmp_fix_rw0003.py

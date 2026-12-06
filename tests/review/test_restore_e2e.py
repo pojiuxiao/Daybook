@@ -590,7 +590,9 @@ def test_http() -> None:
         check("系统运维页可访问", r.status_code == 200, str(r.status_code))
         check("页面有数据还原卡片", "数据还原" in r.text)
         check("页面有版本信息卡片", "版本信息" in r.text)
-        check("页面显示当前版本号", "0.8.0" in r.text)
+        from app.services.version_service import current_version
+
+        check("页面显示当前版本号", current_version() in r.text, current_version())
 
         # ---- 2 从本地备份进入预检
         r = s.get(
@@ -686,9 +688,9 @@ def test_http() -> None:
         from app.auth import hash_password
 
         con.execute(
-            "insert into users (username, password_hash, display_name, role, active, created_at)"
-            " values (?,?,?,?,?,datetime('now'))",
-            ("normaluser", hash_password("admin123"), "普通用户", "user", 1),
+            "insert into users (username, password_hash, display_name, role, active, theme, created_at)"
+            " values (?,?,?,?,?,?,datetime('now'))",
+            ("normaluser", hash_password("admin123"), "普通用户", "user", 1, "default"),
         )
         con.commit()
         con.close()

@@ -70,6 +70,18 @@ def seed(db):
     user("bl_user", "user", s_bl)   # 办理科普通用户
     user("zh_user", "user", s_zh)   # 综合科普通用户（任务 dept==handle==综合科）
     user("admin_user", "admin", None)
+
+    # 2026-12-06 全站模块授权：测试库不跑迁移，按 m_0020 口径全开
+    from app.models import MODULE_CODES, DeptModule, StaffModule
+
+    for d in db.query(Department).all():
+        for m in MODULE_CODES:
+            if db.query(DeptModule).filter_by(dept=d.name, module=m).first() is None:
+                db.add(DeptModule(dept=d.name, module=m))
+    for st in db.query(Staff).all():
+        for m in MODULE_CODES:
+            if db.query(StaffModule).filter_by(staff_id=st.id, module=m).first() is None:
+                db.add(StaffModule(staff_id=st.id, module=m))
     db.commit()
 
 

@@ -12,7 +12,7 @@
   </div>
   <div class="btn-row">
     {% if can_edit_doc %}<a class="btn" href="javascript:void(0)" data-edit="docEditDlg">修改信息</a>{% endif %}
-    <a class="btn" href="/print/doc/{{ doc.id }}">打印事件表单</a>
+    {% if can_use(request, 'print') %}<a class="btn" href="/print/doc/{{ doc.id }}">打印事件表单</a>{% endif %}
     <a class="btn" href="/docs">返回列表</a>
   </div>
 </div>
@@ -435,9 +435,17 @@
       <option value="mid" selected>中</option>
       <option value="low">低</option>
     </select>
-    <input type="text" name="deliverable" class="c-deliv" placeholder="交付物要求">
     <button type="button" class="del" title="删除本行">×</button>
     <textarea name="content" class="c-content" rows="2" placeholder="任务内容：要做什么、做到什么程度（可留空，后续可在任务详情补充）"></textarea>
+    <div class="deliv-box">
+      <div class="deliv-head">
+        <span>交付物清单 <span class="hint">（可多件；勾选「必交」的，办结前必须上传佐证）</span></span>
+        <button type="button" class="btn small deliv-add">＋ 添加交付物</button>
+      </div>
+      <div class="deliv-items"></div>
+      <input type="hidden" name="deliv_json" value="[]">
+      <input type="hidden" name="deliverable" value="">
+    </div>
   </div>
 </template>
 <script id="staffDeptData" type="application/json">{{ staff_dept | tojson }}</script>
@@ -447,6 +455,7 @@
 {% block scripts %}
 <script src="{{ asset_url('js/shuttle.js') }}"></script>
 <script src="{{ asset_url('js/split.js') }}"></script>
+<script src="{{ asset_url('js/deliverables.js') }}"></script>
 <script>
   // 科室 → 人员 反向映射（需求3）：选科室后人员栏只列该科室人员
   var __deptStaffs = {};

@@ -20,18 +20,10 @@
     </div>
   </div>
   <div class="btn-row" style="position:relative;">
-    <a class="btn" href="/archive">档案库查档</a>
-    <button class="btn primary" type="button" id="addEventBtn" aria-expanded="false">+ 新增事件 ▾</button>
-    <div class="add-menu" id="addEventMenu" style="display:none;">
-      <a href="/docs/new">
-        <b>事件登记</b>
-        <span>手工填写标题、单位、要求，适合直接收到的任务文件</span>
-      </a>
-      <a href="/docs/new/from-issued">
-        <b>来文登记</b>
-        <span>从其他科室的发文一键导入文字和附件，适合跨科室转办</span>
-      </a>
-    </div>
+    {% if can_use(request, 'archive') %}<a class="btn" href="/archive">档案库查档</a>{% endif %}
+    {# 2026-12-06：原来这里是「手工登记 / 从发文导入」两选一的下拉，现在并成一个入口，
+       要不要从发文带入在表单顶部选，不用先想清楚走哪条路。 #}
+    <a class="btn primary" href="/docs/new">+ 新增事件</a>
   </div>
 </div>
 
@@ -95,25 +87,4 @@
     </tbody>
   </table>
 </div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-(function () {
-  var btn = document.getElementById('addEventBtn');
-  var menu = document.getElementById('addEventMenu');
-  if (!btn || !menu) return;
-  btn.addEventListener('click', function (ev) {
-    ev.stopPropagation();
-    var show = menu.style.display === 'none';
-    menu.style.display = show ? 'block' : 'none';
-    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
-  });
-  document.addEventListener('click', function () {
-    menu.style.display = 'none';
-    btn.setAttribute('aria-expanded', 'false');
-  });
-  menu.addEventListener('click', function (ev) { ev.stopPropagation(); });
-})();
-</script>
 {% endblock %}

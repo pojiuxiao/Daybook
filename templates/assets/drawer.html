@@ -1,0 +1,150 @@
+{% from "assets/_macros.html" import i, pill, warranty, money %}
+<div class="drawer-head">
+  <div>
+    <p class="drawer-kicker">{{ asset.code }}</p>
+    <h2>{{ asset.name }}</h2>
+    <div class="drawer-badges">
+      {{ pill(asset.status, asset.status_label) }}
+      <span class="drawer-cat">{{ asset.category or '未分类' }}</span>
+    </div>
+  </div>
+  <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+</div>
+
+{% if can_operate %}
+<div class="drawer-actions">
+  {% if asset.status in ('pending_in', 'in_stock', 'in_use', 'borrowed', 'repairing') %}
+  <button class="drawer-action" type="button" data-modal="flow" data-direction="in" data-asset="{{ asset.id }}">{{ i('arrowDown', 14) }}<span>入库</span></button>
+  {% endif %}
+  {% if asset.status == 'in_stock' %}
+  <button class="drawer-action" type="button" data-modal="flow" data-direction="out" data-asset="{{ asset.id }}">{{ i('arrowUp', 14) }}<span>出库</span></button>
+  {% endif %}
+  {% if asset.status in ('in_stock', 'in_use', 'borrowed') %}
+  <button class="drawer-action" type="button" data-modal="repair" data-asset="{{ asset.id }}">{{ i('wrench', 14) }}<span>报修</span></button>
+  {% endif %}
+  {% if asset.status not in ('scrapped', 'pending_scrap', 'pending_in') %}
+  <button class="drawer-action danger" type="button" data-modal="scrap" data-asset="{{ asset.id }}">{{ i('trash', 14) }}<span>报废</span></button>
+  {% endif %}
+  <a class="drawer-action" href="/assets/{{ asset.id }}/edit">{{ i('box', 14) }}<span>编辑</span></a>
+</div>
+{% elif can_apply %}
+<div class="drawer-actions">
+  {% if asset.status == 'in_stock' and store_dept and asset.dept == store_dept %}
+  <button class="drawer-action" type="button" data-modal="flow" data-direction="out" data-asset="{{ asset.id }}">{{ i('arrowUp', 14) }}<span>申领</span></button>
+  {% endif %}
+  {% if asset.status in ('in_stock', 'in_use', 'borrowed') %}
+  <button class="drawer-action" type="button" data-modal="repair" data-asset="{{ asset.id }}">{{ i('wrench', 14) }}<span>报修</span></button>
+  {% endif %}
+  {% if asset.status not in ('scrapped', 'pending_scrap', 'pending_in') %}
+  <button class="drawer-action danger" type="button" data-modal="scrap" data-asset="{{ asset.id }}">{{ i('trash', 14) }}<span>报废申请</span></button>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="drawer-body">
+  <section class="drawer-section">
+    <h3>基本信息</h3>
+    <div class="detail-grid">
+      <div class="detail-item"><span>使用人</span><b>{{ asset.custodian or '—' }}</b></div>
+      <div class="detail-item"><span>所属科室</span><b>{{ asset.dept or '—' }}</b></div>
+      <div class="detail-item wide"><span>存放位置</span><b>{{ asset.location or '—' }}</b></div>
+      <div class="detail-item"><span>供应商</span><b>{{ asset.supplier or '—' }}</b></div>
+      <div class="detail-item"><span>采购日期</span><b class="mono">{{ asset.purchase_date.strftime('%Y-%m-%d') if asset.purchase_date else '—' }}</b></div>
+      <div class="detail-item">
+        <span>保修到期</span>
+        {% if asset.warranty_until %}
+        {% set wd = (asset.warranty_until - today).days %}
+        <b class="mono" {% if wd <= 60 %}style="color:var(--amber)"{% endif %}>
+          {{ asset.warranty_until.strftime('%Y-%m-%d') }}{% if wd < 0 %}（已过保）{% elif wd <= 60 %}（{{ wd }} 天后到期）{% endif %}
+        </b>
+        {% else %}<b class="mono">—</b>{% endif %}
+      </div>
+      <div class="detail-item"><span>资产原值</span><b class="mono">{{ money(price) }}</b></div>
+      <div class="detail-item"><span>序列号</span><b class="mono">{{ asset.sn or '—' }}</b></div>
+      <div class="detail-item"><span>品牌 / 型号</span><b>{{ (asset.brand ~ ' ' ~ asset.model).strip() or '—' }}</b></div>
+      <div class="detail-item wide"><span>备注</span><b>{{ asset.remark or '—' }}</b></div>
+    </div>
+  </section>
+
+  {% if asset.ip or asset.mac %}
+  <section class="drawer-section">
+    <h3>网络信息</h3>
+    <div class="detail-grid">
+      <div class="detail-item"><span>IP 地址</span><b class="mono">{{ asset.ip or '—' }}</b></div>
+      <div class="detail-item"><span>MAC 地址</span><b class="mono">{{ asset.mac or '—' }}</b></div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="drawer-section">
+    <h3>最近流转</h3>
+    {% if flows %}
+    {% for f in flows %}
+    <div class="history-row">
+      <span class="h-date">{{ f.move_date.strftime('%m/%d') if f.move_date else '—' }}</span>
+      <span class="h-main">
+        <span class="type {{ 'in' if f.direction == 'in' else 'out' }}">{{ '入库' if f.direction == 'in' else '出库' }}</span>
+        {{ f.kind_label }}{% if f.items and f.items[0].party %} · {{ f.items[0].party }}{% endif %}
+      </span>
+      <span class="h-status">{{ pill(f.status, f.status_label) }}</span>
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="empty-line">暂无流转记录</p>
+    {% endif %}
+  </section>
+
+  <section class="drawer-section">
+    <h3>维修记录</h3>
+    {% if repairs %}
+    {% for r in repairs %}
+    <div class="history-row">
+      <span class="h-date">{{ r.report_date.strftime('%m/%d') if r.report_date else '—' }}</span>
+      <span class="h-main">{{ r.fault }}</span>
+      <span class="h-status">{{ pill(r.status, r.status_label) }}</span>
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="empty-line">暂无维修记录</p>
+    {% endif %}
+  </section>
+
+  <section class="drawer-section">
+    <h3>报废申请</h3>
+    {% if scraps %}
+    {% for s in scraps %}
+    <div class="history-row">
+      <span class="h-date">{{ s.apply_date.strftime('%m/%d') if s.apply_date else '—' }}</span>
+      <span class="h-main">{{ s.reason }}</span>
+      <span class="h-status">{{ pill(s.status, s.status_label) }}</span>
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="empty-line">暂无报废申请</p>
+    {% endif %}
+  </section>
+
+  <section class="drawer-section">
+    <h3>附件 <span class="h-count">{{ files|length }}</span></h3>
+    {% if files %}
+    <div class="file-list">
+      {% for f in files %}
+      <div class="file-row">
+        <a href="/assets/{{ asset.id }}/files/{{ f.id }}/download" title="{{ f.name }}">{{ f.name }}</a>
+        <span class="file-size">{{ (f.size / 1024) | round(0) | int }} KB</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-line">暂无附件（发票、验收单、照片）</p>
+    {% endif %}
+    {% if can_manage %}
+    <form class="file-upload" method="post" action="/assets/{{ asset.id }}/files" enctype="multipart/form-data">
+      <input type="file" name="files" multiple>
+      <button class="mini-btn" type="submit">上传</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <p class="drawer-foot-note">建档 {{ asset.created_at.strftime('%Y-%m-%d') if asset.created_at else '—' }} · 编号 {{ asset.code }}</p>
+</div>

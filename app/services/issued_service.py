@@ -4,7 +4,7 @@
 1. 发文附件独立存 archive/issued/<年>/issued<ID>/，与事件档案分开，互不干扰。
 2. 授权判定统一走这里：admin/privileged 全放行；普通用户按 users.dept
    → departments.can_issue 查，宁可少放行不可越权。
-3. 来文导入时把发文附件**复制**（不是移动）到事件档案，发文原件仍在。
+3. 导入事件时把发文附件**复制**（不是移动）到事件档案，发文原件仍在。
 """
 
 from __future__ import annotations
@@ -30,18 +30,16 @@ class IssuedError(Exception):
 
 
 def can_user_issue(user, db: Session) -> bool:
-    """该用户能否发文：管理员/特权全放行，普通用户看本科室 can_issue。"""
+    """该用户能否发文（2026-12-05 改走业务模块授权）。
+
+    科室开通 `issued` ∩ 人员被授权；督吃本科室已开通模块；管理员/特权直通。
+    历史 `departments.can_issue` 只在迁移 m_0019 里用来初始化，不再参与判定。
+    """
     if not user:
         return False
-    role = user.get("role") if isinstance(user, dict) else getattr(user, "role", "")
-    if role in ("admin", "privileged"):
-        return True
-    dept = (user.get("dept") if isinstance(user, dict) else getattr(user, "dept", "")) or ""
-    dept = str(dept).strip()
-    if not dept:
-        return False
-    row = db.query(Department).filter(Department.name == dept).first()
-    return bool(row and row.active and row.can_issue)
+    from app.services import perm_service
+
+    return perm_service.module_allowed(db, user, "issued")
 
 
 def user_dept(user) -> str:
@@ -161,10 +159,10 @@ def mark_received(row: IssuedDoc, dept: str) -> bool:
 
 
 def pending_receipts(db: Session, user) -> list[IssuedDoc]:
-    """当前用户关心的「未接收来文」：已发给自己科室、但本科室还没导入的发文。
+    """当前用户关心的「发文待接收」：已发给自己科室、但本科室还没导入的发文。
 
-    - 普通用户：只看自己科室的待接收，避免看到别科室的来文。
-    - 管理员/特权用户且绑定了科室：同样只看本科室，跟页面上的来文列表口径一致。
+    - 普通用户：只看自己科室的待接收，避免看到别科室的发文。
+    - 管理员/特权用户且绑定了科室：同样只看本科室，跟页面上的待接收列表口径一致。
     - 管理员/特权用户未绑定科室：看全部发文里尚未被任何接收科室导入的，便于代管。
     """
     rows = visible_issued(db, user)

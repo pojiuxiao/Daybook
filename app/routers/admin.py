@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_admin, require_backend, require_perm
@@ -25,6 +25,10 @@ from app.qparams import qint
 from app.models import (
     DICT_FIXED_NOTE,
     DICT_KINDS,
+    MODULE_CODES,
+    MODULE_DESC,
+    MODULE_LABELS,
+    MODULE_LIST,
     PERM_CODES,
     PERM_LABELS,
     ROLE_CHOICES,
@@ -33,6 +37,7 @@ from app.models import (
     OpLog,
     OP_ACTION_LABELS,
     OP_ENTITY_LABELS,
+    Setting,
     Staff,
     TaskTypeStep,
     User,
@@ -43,6 +48,7 @@ from app.models import (
 from app.services import admin_service as adm
 from app.services import ai_token_service as aits
 from app.services import oplog
+from app.services import perm_service
 from app.services import restore_service as rst
 from app.services import upgrade_service as upg
 from app.services import version_service as ver
@@ -174,21 +180,22 @@ def dept_update(
     did: int,
     name: str = Form(""),
     sync_history: str = Form(""),
-    can_issue: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    """科室改名 / 同步历史。
+
+    2026-12-05 大杨要求：科室面板的「发文授权」勾选去掉 —— 发文权限统一在
+    「模块授权」页按科室 + 人员配，两处入口容易打架，这里不再接收 can_issue，
+    也就不存在「保存一次科室把 issued 顺手关掉」的隐患。
+    """
     dept = db.get(Department, did)
     if not dept:
         return _back(DEPT_TAB_URL, err="科室不存在。")
     try:
         synced = adm.update_dept(db, dept, name, sync_history=bool(sync_history))
-        # 发文授权（2026-11-30）：勾选=1/on 开放，未勾选=0（改名前老库默认无权限）
-        dept.can_issue = can_issue in ("1", "on", "true")
-        db.commit()
         tip = f"科室已保存为「{dept.name}」。"
         if sync_history:
             tip += f" 同步更新了 {synced} 条历史记录。"
-        tip += f" 发文权限：{'已开放' if dept.can_issue else '未开放'}。"
         return _back(DEPT_TAB_URL, ok=tip)
     except adm.AdminError as e:
         db.rollback()
@@ -281,6 +288,7 @@ def staffs(
             "kw": kw,
             "sel": int(sid) if sid.isdigit() else 0,
             # 科室标签的数据源（原 /admin/depts 的 rows）
+            # 2026-12-05：科室面板不再展示「发文授权」，权限一律看「模块授权」页
             "dept_rows": adm.list_depts(db),
             "depts": adm.dept_names(db),
             "all_depts": adm.dept_names(db, only_active=False),
@@ -1236,6 +1244,122 @@ def system_reset_demo(confirm: str = Form(""), db: Session = Depends(get_db)):
         return _back("/admin/system", ok="已恢复出厂演示数据（含科室、人员、字典）。")
     except Exception as e:
         return _back("/admin/system", err=f"重置失败：{e}")
+
+
+# ================================================================ 业务模块授权（2026-12-05，管理员专属）
+# 口径：科室开通 ∩ 人员被授权；科室督办自动拥有本科室已开通的全部模块；
+# 未关联人员的普通账号一个模块都没有。后台 7 个权限点不走这里。
+
+@router.get("/modules", dependencies=[Depends(require_admin)])
+def modules(request: Request, db: Session = Depends(get_db), ok: str = "", err: str = ""):
+    """左右栏授权页（2026-12-05 改版）：左边科室、右边该科室人员，逐行「授权」弹窗勾选即存。"""
+    store_row = db.query(Setting).filter(Setting.key == "asset_store_dept").first()
+    return templates.TemplateResponse(
+        request,
+        "admin/modules.html",
+        {
+            "nav": "modules",
+            "panels": perm_service.panels(db),
+            "modules": MODULE_LIST,
+            "modules_json": [
+                {"code": c, "label": lbl, "desc": MODULE_DESC.get(c, "")} for c, lbl in MODULE_LIST
+            ],
+            "module_total": len(MODULE_LIST),
+            # 资产仓库科室（2026-12-05）：全院一个，出入库/送修/报废处置归它
+            "store_dept": (store_row.value if store_row else "").strip(),
+            "depts": [d.name for d in db.query(Department).filter(Department.active.is_(True))
+                      .order_by(Department.sort, Department.name).all()],
+            "ok": ok,
+            "err": err,
+        },
+    )
+
+
+@router.post("/modules/store", dependencies=[Depends(require_admin)])
+def modules_store(request: Request, dept: str = Form(""), db: Session = Depends(get_db)):
+    """设置「资产仓库科室」：只接受存在的科室名，空串表示清空（谁都不能登记，只剩管理员）。"""
+    dept = (dept or "").strip()
+    if dept and not db.query(Department).filter(Department.name == dept).first():
+        return _back("/admin/modules", err=f"科室「{dept}」不存在。")
+    row = db.query(Setting).filter(Setting.key == "asset_store_dept").first()
+    if row is None:
+        db.add(Setting(key="asset_store_dept", value=dept, label="资产仓库科室",
+                       remark="全院的资产出入库、送修、报废处置归这个科室；其它科室只能申领/报修/报废申请"))
+    else:
+        row.value = dept
+    db.commit()
+    oplog.log(db, entity="module", action="perms",
+              summary=f"资产仓库科室设为「{dept}」" if dept else "清空资产仓库科室",
+              operator=(request.state.user or {}).get("username", ""))
+    db.commit()
+    return _back("/admin/modules", ok=(f"资产仓库科室已设为「{dept}」。" if dept else "已清空资产仓库科室。"))
+
+
+@router.post("/modules/toggle", dependencies=[Depends(require_admin)])
+async def modules_toggle(request: Request, db: Session = Depends(get_db)):
+    """单模块开关，勾上即授权、取消即收回（前端弹窗里 change 时直接调）。
+
+    参数：scope=dept|staff、key=科室名 / 人员 id、module、on=1|0。
+    返回 JSON：{ok, granted:[...]}，前端据此刷新徽标；失败时 ok=False + msg，前端回滚复选框。
+    """
+    form = await request.form()
+    scope = (form.get("scope") or "").strip()
+    key = (form.get("key") or "").strip()
+    module = (form.get("module") or "").strip()
+    on = (form.get("on") or "").strip() in ("1", "on", "true")
+
+    if module not in MODULE_CODES:
+        return JSONResponse({"ok": False, "msg": "未知模块"}, status_code=400)
+
+    if scope == "dept":
+        dept = db.query(Department).filter(Department.name == key).first()
+        if not dept:
+            return JSONResponse({"ok": False, "msg": "科室不存在"}, status_code=404)
+        want = perm_service.dept_granted(db, key)
+        want = (want | {module}) if on else (want - {module})
+        perm_service.set_dept_modules(db, key, want)
+        # departments.can_issue 是旧字段，科室面板还在用，这里同步一份保持两边一致
+        dept.can_issue = "issued" in want
+        db.commit()
+        oplog.log(
+            db,
+            entity="module",
+            action="perms",
+            summary=f"科室「{key}」{'开通' if on else '收回'} {MODULE_LABELS[module]}",
+            operator=(request.state.user or {}).get("username", ""),
+        )
+        db.commit()
+        return JSONResponse({"ok": True, "scope": "dept", "key": key,
+                             "granted": sorted(want), "on": on})
+
+    if scope == "staff":
+        try:
+            sid = int(key)
+        except (TypeError, ValueError):
+            return JSONResponse({"ok": False, "msg": "人员不存在"}, status_code=404)
+        s = db.get(Staff, sid)
+        if not s:
+            return JSONResponse({"ok": False, "msg": "人员不存在"}, status_code=404)
+        if s.role in ("supervisor", "admin"):
+            return JSONResponse(
+                {"ok": False, "msg": "督办/管理员按科室授权，不能单独设置"}, status_code=400
+            )
+        want = perm_service.staff_granted(db, sid)
+        want = (want | {module}) if on else (want - {module})
+        perm_service.set_staff_modules(db, sid, want)
+        db.commit()
+        oplog.log(
+            db,
+            entity="module",
+            action="perms",
+            summary=f"人员「{s.name}」{'开通' if on else '收回'} {MODULE_LABELS[module]}",
+            operator=(request.state.user or {}).get("username", ""),
+        )
+        db.commit()
+        return JSONResponse({"ok": True, "scope": "staff", "key": key,
+                             "granted": sorted(want), "on": on})
+
+    return JSONResponse({"ok": False, "msg": "未知授权对象"}, status_code=400)
 
 
 # ================================================================ 用户与权限（管理员专属）

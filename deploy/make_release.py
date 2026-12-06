@@ -109,7 +109,7 @@ SKIP_NAMES = {".env", ".DS_Store", "Thumbs.db", "Desktop.ini"}
 
 # tests/review 下审查/截图/演示数据产物：体积大、服务器用不到，不进升级包。
 # 按目录名特征识别，避免每加一批新截图就要改一次清单。
-ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_")
+ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_", "_gen_", "_restore_report")
 
 
 def is_artifact_dir(name: str) -> bool:

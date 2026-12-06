@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}批量导入资产 · {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>批量导入资产</h1>
+    <div class="sub">先下载模板、按表头填好，再上传预览。确认无误后才会写库；编号重复的会跳过。</div>
+  </div>
+  <div class="btn-row"><a class="btn" href="/assets">返回台账</a></div>
+</div>
+
+{% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+
+<div class="card" style="max-width:720px;">
+  <h3>第一步：下载模板并填写</h3>
+  <p class="hint">模板里有一行示例，导入前请删除。必填列只有「资产名称」；编号留空会自动生成。</p>
+  <p><a class="btn" href="/assets/template.xlsx">下载导入模板</a></p>
+
+  <h3 style="margin-top:20px;">第二步：上传预览</h3>
+  <form method="post" action="/assets/import/preview" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx,.xlsm" required>
+    <button class="btn primary" type="submit">解析并预览</button>
+    <span class="hint">仅支持 .xlsx，单文件 ≤ {{ max_upload_mb }}MB</span>
+  </form>
+</div>
+{% endblock %}

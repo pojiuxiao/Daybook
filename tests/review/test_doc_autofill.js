@@ -33,8 +33,8 @@ check("标题取第一个文件", () => {
   assert.strictEqual(api.titleFromNames([]), "");
 });
 check("摘要汇总全部并去重", () => {
-  assert.strictEqual(api.summaryFromNames(["甲.pdf", "乙.pdf", "甲.docx"]), "依据来文：甲、乙");
-  assert.strictEqual(api.summaryFromNames(["甲.pdf"]), "依据来文：甲");
+  assert.strictEqual(api.summaryFromNames(["甲.pdf", "乙.pdf", "甲.docx"]), "依据文件：甲、乙");
+  assert.strictEqual(api.summaryFromNames(["甲.pdf"]), "依据文件：甲");
   assert.strictEqual(api.summaryFromNames([]), "");
 });
 

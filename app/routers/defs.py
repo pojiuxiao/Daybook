@@ -10,7 +10,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_user, require_module
 from app.database import get_db
 from app.models import Department, Staff, Task, TaskDef
 from app.services import admin_service as adm
@@ -18,7 +18,8 @@ from app.services import task_service as svc
 from app.services import validators as val
 from app.templating import templates
 
-router = APIRouter(prefix="/defs", tags=["defs"])
+router = APIRouter(prefix="/defs", tags=["defs"],
+                   dependencies=[Depends(require_module("defs"))])
 
 
 def _as_date(value: str):

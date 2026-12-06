@@ -17,6 +17,7 @@
   <a class="btn small {{ 'primary' if nav == 'ai_tokens' else '' }}" href="/admin/ai-tokens">AI 密钥</a>
   {% endif %}
   {% if request.state.user and request.state.user.role == 'admin' %}
+  <a class="btn small {{ 'primary' if nav == 'modules' else '' }}" href="/admin/modules">模块授权</a>
   <a class="btn small {{ 'primary' if nav == 'users' else '' }}" href="/admin/users">用户与权限</a>
   {% endif %}
 </div>
