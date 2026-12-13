@@ -15,6 +15,7 @@ from app.auth import require_module
 from app.database import get_db
 from app.qparams import qint
 from app.models import (
+    CLOSED_STATUS,
     MODULE_CODES,
     MODULE_LABELS,
     STATUS_FLOW,
@@ -175,6 +176,9 @@ def ledger(
             },
             "is_restricted": is_restricted,
             "auto_created": len(created),
+            # 首页关注区（2026-12-07）：按角色给"该我盯的"数字与清单。
+            # 与当前筛选条件无关——它是"需要关注"，不是"筛选结果"，所以单独算一遍。
+            "focus": svc.focus_block(db, user, y),
         },
     )
 
@@ -230,9 +234,11 @@ def task_detail(
             "approval_reason": finish_reason,
             "approval_pending": pend,
             # 催办：仅责任科室人员或管理/特权用户可对未办结任务发起；
-            # 审核中（reviewing）不显示催办——任务已交审核方，催办无意义，退回重办后才可再催
+            # 审核中（reviewing）不显示催办——任务已交审核方，催办无意义，退回重办后才可再催。
+            # 暂搁置仍可催办：挂起的件正是最该问一句"到底卡在哪"的。
             "can_urge": svc.can_urge_task(user, task)
-            and task.status not in ("done", "archived", "reviewing"),
+            and task.status not in CLOSED_STATUS
+            and task.status != "reviewing",
             # 开始办理：仅办理科室人员或管理/特权用户可以点；责任科室只看到状态
             "can_start": svc.can_start_task(user, task),
             # 重新提交：仅责任科室(dept)或管理/特权用户可对「已退回」任务重新发起，
@@ -324,6 +330,22 @@ def update_status(
         if missing and force_flag:
             note = (note or "") + ("；" if note else "") + (
                 f"强制跳过 {len(missing)} 项必交交付物检查（{missing[0]}等）"
+            )
+
+    # 整改的两个出口（2026-12-07，HAND-03）：暂搁置 / 无需整改都必须写明理由。
+    # 理由只进办理痕迹（TaskLog.content），不加新列——台账上只剩一个状态标签，
+    # 谁也说不清当初为什么挂起、凭什么判定不用改，等于白加这两个出口。
+    if to in ("shelved", "rect_denied"):
+        reason = (note or "").strip()
+        if not reason:
+            return RedirectResponse(
+                f"/tasks/{tid}?err="
+                + quote(
+                    "「暂搁置」必须写明挂起原因，「无需整改」必须写明判定依据。"
+                    if to == "shelved"
+                    else "判定「无需整改」必须写明依据，否则无从复核。"
+                ),
+                status_code=303,
             )
 
     try:

@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 from datetime import date, timedelta
@@ -305,7 +306,8 @@ check("其它科室无操作面板", 'data-manage="1"' not in html)
 check("其它科室无建档按钮", 'href="/assets/new"' not in html)
 check("其它科室不能直接采购入库", usr.post("/assets/flows/new", data={"kind": "purchase", "asset_id": a1.id,
       "party": "x"}, follow_redirects=False).status_code in (302, 303))
-check("其它科室看不到编辑入口", "/edit" not in html)
+# 精确匹配编辑链接：base.html 引了 css/editorial.css，裸找 "/edit" 会被子串误伤
+check("其它科室看不到编辑入口", not re.search(r'href="/assets/\d+/edit"', html))
 check("其它科室有申领入口", "申领" in html)
 
 sup_html = sup.get("/assets").text

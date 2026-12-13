@@ -12,6 +12,7 @@ from app.models import (
     IMPORTANCE_COLORS,
     IMPORTANCE_LEVELS,
     LEVEL_COLOR_FALLBACK,
+    level_color,
     PERIOD_LABELS,
     PERM_LABELS,
     PRIORITY_LABELS,
@@ -226,6 +227,7 @@ templates.env.globals.update(
     USER_ROLE_LABELS=USER_ROLE_LABELS,
     PERM_LABELS=PERM_LABELS,
     # 台账图例配色（图例与表格色标共用）
+    level_color=level_color,
     IMPORTANCE_LEVELS=IMPORTANCE_LEVELS,
     SECRECY_COLORS=SECRECY_COLORS,
     SECRECY_BG_COLORS=SECRECY_BG_COLORS,

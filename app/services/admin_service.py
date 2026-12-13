@@ -185,13 +185,22 @@ def list_dict_items(db: Session, kind: str | None = None, only_active: bool = Fa
     return q.order_by(DictItem.kind, DictItem.sort, DictItem.id).all()
 
 
+# 字典分类 → 事件表上实际存该值的列。改名同步、引用计数都靠这张表。
+# 用映射而不是 if/else：2026-12-09 加专题时踩到过——原来的写法是
+# "secrecy 之外一律当 urgency"，改专题名会把全院事件的紧急程度一起改掉。
+_DICT_REF_COL = {
+    "secrecy": IncomingDoc.secrecy,
+    "urgency": IncomingDoc.urgency,
+    "topic": IncomingDoc.topic,
+}
+
+
 def dict_item_refs(db: Session, item: DictItem) -> int:
-    """这个字典值被多少条事件用着。"""
-    if item.kind == "secrecy":
-        return db.query(IncomingDoc).filter(IncomingDoc.secrecy == item.code).count()
-    if item.kind == "urgency":
-        return db.query(IncomingDoc).filter(IncomingDoc.urgency == item.code).count()
-    return 0
+    """这个字典值被多少条事件用着（专题就是多少个事件归在这个专题下）。"""
+    col = _DICT_REF_COL.get(item.kind)
+    if col is None:
+        return 0
+    return db.query(IncomingDoc).filter(col == item.code).count()
 
 
 def create_dict_item(
@@ -260,12 +269,13 @@ def update_dict_item(
         if dup:
             raise AdminError(f"该分类下已存在取值「{new_code}」。")
         if sync_history:
-            col = IncomingDoc.secrecy if item.kind == "secrecy" else IncomingDoc.urgency
-            synced = (
-                db.query(IncomingDoc)
-                .filter(col == item.code)
-                .update({col: new_code}, synchronize_session=False)
-            )
+            col = _DICT_REF_COL.get(item.kind)
+            if col is not None:
+                synced = (
+                    db.query(IncomingDoc)
+                    .filter(col == item.code)
+                    .update({col: new_code}, synchronize_session=False)
+                )
         item.code = new_code
 
     item.label = label

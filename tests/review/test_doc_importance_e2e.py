@@ -145,6 +145,17 @@ check("图例：密级「内部」用浅蓝底色方块", "#E6F1FB" in html_task
 check("图例：加急/重要用橙色", html_task.count("#e0a020") >= 2, f"count={html_task.count('#e0a020')}")
 check("图例：特急/紧急用红色", html_task.count("#d9534f") >= 2, f"count={html_task.count('#d9534f')}")
 
+# ---- 5b. 自定义字典档位（code）也能取到色标（2026-12-12）----
+# 后台字典可改名，表单提交的是 code，颜色查询必须 code/label 两种口径都认，
+# 否则图例会变白块、紧急程度变灰点。
+_lc = models.level_color
+check("图例/台账同口径：密级 code=inner 取浅蓝", _lc("secrecy", "inner", bg=True) == "#E6F1FB")
+check("图例/台账同口径：密级 code=work 取浅橙", _lc("secrecy", "work", bg=True) == "#FAEEDA")
+check("图例/台账同口径：密级 label=内部资料 同样取浅蓝", _lc("secrecy", "内部资料", bg=True) == "#E6F1FB")
+check("图例/台账同口径：紧急 code=limit 取橙", _lc("urgency", "limit") == "#e0a020")
+check("图例/台账同口径：紧急 code=normal 取灰", _lc("urgency", "normal") == "#c9c4ba")
+check("图例/台账同口径：未知档位回退灰不抛错", _lc("urgency", "unknown") == "#c9c4ba")
+
 html_doc = client.get(f"/docs/{d_urgent.id}").text
 check("事件详情：任务表带 imp-urgent", "title-cell imp-urgent" in html_doc)
 check("事件详情：显示重要程度标签", ">紧急</span>" in html_doc and "重要程度" in html_doc)

@@ -22,6 +22,8 @@
     {% elif mode == 'summary' %}
     <a class="btn primary" href="/print/summary?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">打印汇总表</a>
     <a class="btn" href="/export/summary.xlsx?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">导出 Excel</a>
+    {% elif mode == 'topic' and topic %}
+    <a class="btn primary" href="/print/topic?topic={{ topic | urlencode }}">打印专题册</a>
     {% endif %}
   </div>
 </div>
@@ -33,6 +35,7 @@
       <a class="btn {{ 'primary' if mode == 'all' else '' }}" href="/print/center?year={{ year }}&dept={{ dept }}&status={{ status }}&kw={{ kw }}&view={{ view }}">年度台账</a>
       <a class="btn {{ 'primary' if mode == 'event' else '' }}" href="/print/center?mode=event">按事件</a>
       <a class="btn {{ 'primary' if mode == 'def' else '' }}" href="/print/center?mode=def">按周期任务</a>
+      <a class="btn {{ 'primary' if mode == 'topic' else '' }}" href="/print/center?mode=topic">按专题</a>
       <a class="btn {{ 'primary' if mode == 'summary' else '' }}" href="/print/center?mode=summary">按科室/个人汇总</a>
     </span>
   </label>
@@ -56,6 +59,23 @@
       <option value="{{ df.id }}" {{ 'selected' if df.id == def_id else '' }}>{{ df.name }}{% if not df.active %}（已停用）{% endif %}</option>
       {% endfor %}
     </select>
+  </form>
+  {% elif mode == 'topic' %}
+  <form method="get" action="/print/center" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <input type="hidden" name="mode" value="topic">
+    <select name="topic" onchange="this.form.submit()" style="max-width:460px;">
+      <option value="">— 请选择专题 —</option>
+      {% for t in topic_list %}
+      <option value="{{ t.name }}" {{ 'selected' if t.name == topic else '' }}>{{ t.name }}（{{ t.count }} 个事件）</option>
+      {% endfor %}
+    </select>
+    {% if topic %}
+    <a class="btn" href="/print/topic?topic={{ topic | urlencode }}" target="_blank">打印专题册</a>
+    <a class="btn" href="/docs?kw={{ topic | urlencode }}">到事件登记查看</a>
+    {% endif %}
+    {% if not topic_list %}
+    <span class="hint" style="color:var(--text-3);font-size:12px;">还没有任何事件填了专题。到「事件登记」新增或编辑事件时填上「专题」即可。</span>
+    {% endif %}
   </form>
   {% else %}
   <form method="get" action="/print/center" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -93,7 +113,7 @@
 {% if scope %}
 <div class="flash" style="margin-top:12px;">当前范围：{{ scope }}　·　共 {{ summary.total }} 项</div>
 {% elif mode != 'all' %}
-<div class="flash" style="margin-top:12px;">请选择{% if mode == 'event' %}事件{% else %}周期任务{% endif %}后查看清单。</div>
+<div class="flash" style="margin-top:12px;">请选择{% if mode == 'event' %}事件{% elif mode == 'def' %}周期任务{% else %}专题{% endif %}后查看清单。</div>
 {% endif %}
 
 {% if mode == 'summary' %}<div class="two-col" id="sumTwoCol" style="margin-top:14px;">

@@ -25,22 +25,64 @@
 {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
 {% if ok %}<div class="flash ok">{{ ok }}</div>{% endif %}
 
-<div class="card">
-  <div class="card-head"><h2>发文信息</h2></div>
-  <table class="grid detail-table">
-    <tbody>
-      <tr><th style="width:130px;">标题</th><td>{{ row.title }}</td></tr>
-      <tr><th>文号</th><td>{{ row.doc_no or '—' }}</td></tr>
-      <tr><th>发文科室</th><td>{{ row.issuer_dept }}</td></tr>
-      <tr><th>接收科室</th><td>{{ receive_list | join('、') }}</td></tr>
-      <tr><th>发文日期</th><td>{{ row.issue_date | d }}</td></tr>
-      <tr><th>要求时限</th><td>{{ row.deadline | d }}</td></tr>
-      <tr><th>密级 / 紧急 / 重要</th><td>{{ row.secrecy }} / {{ row.urgency }} / {{ row.importance }}</td></tr>
-      <tr><th>发文要求摘要</th><td style="white-space:pre-wrap;">{{ row.summary or '—' }}</td></tr>
-      {% if row.remark %}<tr><th>备注</th><td>{{ row.remark }}</td></tr>{% endif %}
-      <tr><th>登记人</th><td>{{ row.created_by or '—' }}　{{ row.created_at | dt }}</td></tr>
-    </tbody>
-  </table>
+<div class="issued-detail-grid">
+  <div class="card id-info">
+    <div class="card-head"><h2>发文信息</h2></div>
+    <table class="grid detail-table">
+      <tbody>
+        <tr><th style="width:104px;">标题</th><td>{{ row.title }}</td></tr>
+        <tr><th>文号</th><td>{{ row.doc_no or '—' }}</td></tr>
+        <tr><th>发文科室</th><td>{{ row.issuer_dept }}</td></tr>
+        <tr><th>接收科室</th><td>{{ receive_list | join('、') }}</td></tr>
+        <tr><th>发文日期</th><td>{{ row.issue_date | d }}</td></tr>
+        <tr><th>要求时限</th><td>{{ row.deadline | d }}</td></tr>
+        <tr><th>密级 / 紧急 / 重要</th><td>{{ row.secrecy }} / {{ row.urgency }} / {{ row.importance }}</td></tr>
+        <tr><th>发文要求摘要</th><td style="white-space:pre-wrap;">{{ row.summary or '—' }}</td></tr>
+        {% if row.remark %}<tr><th>备注</th><td>{{ row.remark }}</td></tr>{% endif %}
+        <tr><th>登记人</th><td>{{ row.created_by or '—' }}　{{ row.created_at | dt }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card id-receipt">
+    <div class="card-head">
+      <h2>发文接收状态</h2>
+      <span class="hint">{{ recv_done }} / {{ recv_total }} 已接收</span>
+    </div>
+    <div class="id-receipt-list">
+      {% for r in receipts %}
+      <div class="id-recv-row {{ 'done' if r.received else 'pending' }}">
+        <div class="id-recv-line">
+          <span class="id-recv-dept">
+            <i class="id-recv-dot"></i>{{ r.dept }}
+          </span>
+          <span class="tag {{ 'success' if r.received else 'warning' }}">{{ '已接收' if r.received else '未接收' }}</span>
+        </div>
+        {% if not r.received %}
+        <div class="id-recv-sub">
+          {% if r.urge_count %}
+          <span class="id-urge-note">已催 {{ r.urge_count }} 次{% if r.last_urge_at %} · {{ r.last_urge_at | dt }}{% endif %}{% if r.urge_by %} · {{ r.urge_by }}{% endif %}</span>
+          {% else %}
+          <span class="id-urge-note muted">尚未催收</span>
+          {% endif %}
+          {% if can_urge %}
+          <form method="post" action="/issued/{{ row.id }}/urge" style="display:inline;"
+                onsubmit="return confirm('确认催收「{{ r.dept }}」尽快接收本文？催收会记入操作日志。');">
+            <input type="hidden" name="dept" value="{{ r.dept }}">
+            <button class="btn small" type="submit">催收</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="id-recv-empty">还没有设置接收科室。</div>
+      {% endfor %}
+    </div>
+    <div class="id-recv-foot">
+      接收 = 对方科室在「事件登记」把本文一键导入成事件；催收只作提醒留痕，不会替对方接收。
+    </div>
+  </div>
 </div>
 
 <div class="card" style="margin-top:16px;">

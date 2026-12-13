@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>资产报表 · {{ '出入库流水' if scope == 'flows' else '资产台账' }}</title>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
+  <style>
+    /* 资产台账列多，A4 横向；页眉页脚交给浏览器设置，这里只管内容 */
+    @page { size: A4 landscape; margin: 12mm 13mm; }
+    .rpt-page, .rpt-toolbar { width: auto; max-width: 1080px; }
+    .rpt-page { padding: 0; }
+    .rpt-tbl { font-size: 10.5px; }
+    .rpt-tbl th, .rpt-tbl td { padding: 4px 6px; }
+    .rpt-head { margin-bottom: 14px; }
+    .sum-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      margin: 14px 0 16px;
+    }
+    .sum-cell {
+      border: 1px solid var(--rpt-line-2); border-radius: 4px;
+      padding: 8px 10px; text-align: center;
+    }
+    .sum-cell b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+    .sum-cell span { font-size: 10px; color: var(--rpt-ink-2); }
+    .rpt-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+    .rpt-form label { display: grid; gap: 3px; font-size: 11px; }
+    .rpt-form input, .rpt-form select {
+      height: 30px; padding: 0 8px; border: 1px solid var(--line);
+      border-radius: 5px; background: var(--card); color: var(--ink); font-size: 12px;
+    }
+    .rpt-form input[type=search] { min-width: 180px; }
+    /* 筛选条件是打印稿的口径说明，必须能看清；别用弱化色 */
+    .rpt-note { font-size: 11px; color: var(--rpt-ink); margin: 10px 0 4px; }
+    .rpt-sign { display: flex; justify-content: space-between; margin-top: 26px; font-size: 11px; }
+    .rpt-sign span { display: inline-block; min-width: 190px; border-top: 1px solid var(--rpt-line); padding-top: 5px; }
+    .rpt-tbl tfoot td { font-weight: 600; background: var(--rpt-head-bg); }
+    @media print { .rpt-toolbar, .rpt-form { display: none !important; } }
+  </style>
+</head>
+<body class="rpt-body">
+
+<div class="rpt-toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="/assets">返回资产总览</a>
+  <a class="btn {{ 'primary' if scope == 'assets' else '' }}" href="/assets/print">资产台账报表</a>
+  <a class="btn {{ 'primary' if scope == 'flows' else '' }}" href="/assets/print?scope=flows">出入库流水报表</a>
+  <span class="rpt-tip">打印时请选择「横向 / A4」，并关闭浏览器页眉页脚</span>
+</div>
+
+<div class="rpt-toolbar no-print" style="margin-top:8px;">
+  <form class="rpt-form" method="get" action="/assets/print">
+    <input type="hidden" name="scope" value="{{ scope }}">
+    <label>关键字<input type="search" name="kw" value="{{ filters.kw }}" placeholder="编号 / 名称 / 领用人"></label>
+    {% if scope == 'assets' %}
+    <label>分类
+      <select name="category">
+        <option value="">全部分类</option>
+        {% for c in categories %}
+        <option value="{{ c.code }}" {{ 'selected' if filters.category == c.code }}>{{ c.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>归属科室
+      <select name="dept">
+        <option value="">全部科室</option>
+        {% for d in depts %}
+        <option value="{{ d }}" {{ 'selected' if filters.dept == d }}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>状态
+      <select name="status">
+        <option value="">全部状态</option>
+        {% for key, label, _ in statuses %}
+        <option value="{{ key }}" {{ 'selected' if filters.status == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>质保
+      <select name="warranty">
+        <option value="">不限</option>
+        <option value="1" {{ 'selected' if filters.warranty == '1' }}>60 天内到期 / 已过期</option>
+      </select>
+    </label>
+    {% else %}
+    <label>方向
+      <select name="direction">
+        <option value="">全部</option>
+        <option value="in" {{ 'selected' if filters.direction == 'in' }}>入库</option>
+        <option value="out" {{ 'selected' if filters.direction == 'out' }}>出库</option>
+      </select>
+    </label>
+    {% endif %}
+    <button class="btn primary" type="submit">应用筛选</button>
+  </form>
+</div>
+
+<div class="rpt-page">
+  <div class="rpt-head">
+    <h1>资产{{ '出入库流水' if scope == 'flows' else '台账' }}报表</h1>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      <span class="rpt-meta-item">打印日期　<b>{{ printed_at | d }}</b></span>
+      <span class="rpt-meta-item">制表人　<b>{{ printed_by or '—' }}</b></span>
+      <span class="rpt-meta-item">口径　<b>{{ '按当前可见范围' }}</b></span>
+    </div>
+  </div>
+
+  {% if scope == 'assets' %}
+  <p class="rpt-note">
+    筛选：{{ filters.kw or '全部关键字' }} ·
+    {{ filters.category or '全部分类' }} · {{ filters.dept or '全部科室' }} ·
+    {% set st = '' %}
+    {% for key, label, _ in statuses %}{% if filters.status == key %}{% set st = label %}{% endif %}{% endfor %}
+    {{ st or '全部状态' }}{% if filters.warranty == '1' %} · 质保临期/过期{% endif %}
+  </p>
+  <div class="sum-grid">
+    <div class="sum-cell"><b>{{ assets | length }}</b><span>资产台数</span></div>
+    <div class="sum-cell"><b>{{ total_money }}</b><span>购置金额合计（元）</span></div>
+    <div class="sum-cell"><b>{{ by_dept | length }}</b><span>涉及科室</span></div>
+    <div class="sum-cell"><b>{{ status_kinds }}</b><span>出现的状态种类</span></div>
+  </div>
+
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:4%">#</th>
+        <th class="l" style="width:11%">资产编号</th>
+        <th class="l" style="width:15%">资产名称</th>
+        <th class="l" style="width:9%">分类</th>
+        <th class="l" style="width:9%">归属科室</th>
+        <th class="l" style="width:11%">存放位置</th>
+        <th class="c" style="width:8%">状态</th>
+        <th class="l" style="width:9%">领用人</th>
+        <th class="c" style="width:9%">购置日期</th>
+        <th class="c" style="width:9%">金额（元）</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in assets %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="l nowrap">{{ a.code }}</td>
+        <td class="l">{{ a.name }}</td>
+        <td class="l">{{ a.category or '—' }}</td>
+        <td class="l">{{ a.dept or '—' }}</td>
+        <td class="l">{{ a.location or '—' }}</td>
+        <td class="c">{{ a.status_label }}</td>
+        <td class="l">{{ a.custodian or '—' }}</td>
+        <td class="c nowrap">{{ a.purchase_date | d }}</td>
+        <td class="c nowrap">{{ a.purchase_price or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="c">当前筛选条件下没有资产</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="9" class="l">合计</td><td class="c">{{ total_money }}</td></tr>
+    </tfoot>
+  </table>
+
+  <h3 style="font-size:12px;margin:20px 0 8px;">状态分布</h3>
+  <table class="rpt-tbl" style="width:60%;">
+    <thead><tr><th>状态</th><th class="c">台数</th></tr></thead>
+    <tbody>
+      {% for key, label, n in statuses %}
+      <tr><td class="l">{{ label }}</td><td class="c">{{ n }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if by_dept %}
+  <h3 style="font-size:12px;margin:20px 0 8px;">科室分布</h3>
+  <table class="rpt-tbl" style="width:60%;">
+    <thead><tr><th>归属科室</th><th class="c">台数</th><th class="c">金额（元）</th></tr></thead>
+    <tbody>
+      {% for d, v in by_dept %}
+      <tr><td class="l">{{ d }}</td><td class="c">{{ v.n }}</td><td class="c">{{ '%.2f' | format(v.money) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% else %}
+  <p class="rpt-note">
+    筛选：{{ filters.kw or '全部关键字' }} ·
+    {% if filters.direction == 'in' %}仅入库{% elif filters.direction == 'out' %}仅出库{% else %}全部方向{% endif %}
+    · 共 {{ flows | length }} 笔（最多取近 300 笔）
+  </p>
+  <div class="sum-grid">
+    <div class="sum-cell"><b>{{ flows | length }}</b><span>单据笔数</span></div>
+    <div class="sum-cell"><b>{{ flows | selectattr('direction', 'equalto', 'in') | list | length }}</b><span>入库笔数</span></div>
+    <div class="sum-cell"><b>{{ flows | selectattr('direction', 'equalto', 'out') | list | length }}</b><span>出库笔数</span></div>
+    <div class="sum-cell"><b>{{ flows | selectattr('status', 'equalto', 'pending') | list | length }}</b><span>待确认</span></div>
+  </div>
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:4%">#</th>
+        <th class="l" style="width:10%">单据号</th>
+        <th class="c" style="width:8%">日期</th>
+        <th class="l" style="width:10%">类型</th>
+        <th class="l" style="width:15%">资产</th>
+        <th class="c" style="width:5%">数量</th>
+        <th class="l" style="width:12%">往来单位</th>
+        <th class="l" style="width:12%">存放位置</th>
+        <th class="l" style="width:8%">经办人</th>
+        <th class="c" style="width:8%">状态</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in flows %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="l nowrap">{{ r.code }}</td>
+        <td class="c nowrap">{{ r.date | d }}</td>
+        <td class="l">{{ r.kind_label }}</td>
+        <td class="l">{{ r.asset_code }} {{ r.asset_name }}</td>
+        <td class="c">{{ r.qty }}</td>
+        <td class="l">{{ r.party }}</td>
+        <td class="l">{{ r.location }}</td>
+        <td class="l">{{ r.handler }}</td>
+        <td class="c">{{ r.status_label }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="c">当前筛选条件下没有流转单据</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <div class="rpt-sign">
+    <span>制表人：{{ printed_by or '—' }}</span>
+    <span>科室负责人：____________</span>
+    <span>日期：{{ printed_at | d }}</span>
+  </div>
+</div>
+
+</body>
+</html>

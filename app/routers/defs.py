@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_module
 from app.database import get_db
-from app.models import Department, Staff, Task, TaskDef
+from app.models import CLOSED_STATUS, Department, Staff, Task, TaskDef
 from app.services import admin_service as adm
 from app.services import task_service as svc
 from app.services import validators as val
@@ -61,7 +61,7 @@ def def_list(request: Request, db: Session = Depends(get_db)):
         )
         stat = {"total": sum(c for _, c in rows), "open": 0, "done": 0}
         for st, c in rows:
-            if st in ("done", "archived"):
+            if st in CLOSED_STATUS:
                 stat["done"] += c
             else:
                 stat["open"] += c

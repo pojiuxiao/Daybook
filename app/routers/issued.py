@@ -23,6 +23,7 @@ from app.models import (
     Department,
     IssuedDoc,
     IssuedFile,
+    OpLog,
 )
 from app.qparams import qint
 from app.services import archive as doc_archive
@@ -244,6 +245,42 @@ async def issued_create(
     return _back(f"/issued/{row.id}", **params)
 
 
+def _receipt_rows(row: IssuedDoc, db: Session) -> tuple[list[dict], int, int]:
+    """汇总每个接收科室的接收状态 + 催收留痕（2026-12-09）。
+
+    接收状态取自 IssuedDoc 的两列：receive_list=应接收、received_list=已接收；
+    催收次数/时间取自审计日志里 entity=issued、action=urge、detail=科室名 的记录，
+    不新增表、不加列，老库零迁移即可用。返回 (明细, 已接收数, 应接收数)。
+    """
+    received = set(row.received_list)
+    logs = (
+        db.query(OpLog)
+        .filter(OpLog.entity == "issued", OpLog.entity_id == row.id, OpLog.action == "urge")
+        .order_by(OpLog.created_at.asc())
+        .all()
+    )
+    urge: dict[str, dict] = {}
+    for log in logs:
+        dept = (log.detail or "").strip()
+        if not dept:
+            continue
+        item = urge.setdefault(dept, {"count": 0, "last_at": None, "by": ""})
+        item["count"] += 1
+        item["last_at"] = log.created_at
+        item["by"] = log.operator or ""
+    rows = []
+    for dept in row.receive_list:
+        item = urge.get(dept, {})
+        rows.append({
+            "dept": dept,
+            "received": dept in received,
+            "urge_count": item.get("count", 0),
+            "last_urge_at": item.get("last_at"),
+            "urge_by": item.get("by", ""),
+        })
+    return rows, sum(1 for r in rows if r["received"]), len(rows)
+
+
 @router.get("/{iid}")
 def issued_detail(
     request: Request,
@@ -254,16 +291,59 @@ def issued_detail(
     user = request.state.user or {}
     if not row or not _can_view(row, user, db):
         return _back("/issued", err="发文不存在或无权查看。")
+    receipts, recv_done, recv_total = _receipt_rows(row, db)
+    can_manage = isvc.is_manager(user) or (row.issuer_dept == isvc.user_dept(user))
     return templates.TemplateResponse(request, "issued/detail.html", {
         "row": row,
         "files": row.files,
         "files_size": row.files_size,
         "files_size_human": doc_archive.human_size(row.files_size),
         "receive_list": row.receive_list,
-        "can_edit": isvc.is_manager(user) or (row.issuer_dept == isvc.user_dept(user)),
+        "receipts": receipts,
+        "recv_done": recv_done,
+        "recv_total": recv_total,
+        "can_edit": can_manage,
+        "can_urge": can_manage,
         "err": request.query_params.get("err", ""),
         "ok": request.query_params.get("ok", ""),
     })
+
+
+@router.post("/{iid}/urge")
+def issued_urge(
+    request: Request,
+    iid: int,
+    dept: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """催收某个还没接收的科室（2026-12-09）。
+
+    只有发文科室人员 / 管理员可催；已接收的科室不重复催。每次催收写一条
+    action='urge' 的审计日志（detail 存科室名，供详情页统计次数与最近时间），
+    与顶部「待接收」提醒同源：催了不会自动改成已接收，仍要对方导入事件才算。
+    """
+    row = db.get(IssuedDoc, iid)
+    user = request.state.user or {}
+    if not row or not _can_view(row, user, db):
+        return _back("/issued", err="发文不存在或无权查看。")
+    if not (isvc.is_manager(user) or row.issuer_dept == isvc.user_dept(user)):
+        return _back(f"/issued/{iid}", err="只有发文科室或管理员可以催收接收科室。")
+    dept = (dept or "").strip()
+    if dept not in row.receive_list:
+        return _back(f"/issued/{iid}", err="催收对象不在接收科室名单里。")
+    if dept in row.received_list:
+        return _back(f"/issued/{iid}", err="该科室已接收，无需催收。")
+    count = (
+        db.query(OpLog)
+        .filter(OpLog.entity == "issued", OpLog.entity_id == iid,
+                OpLog.action == "urge", OpLog.detail == dept)
+        .count() + 1
+    )
+    oplog.log(db, entity="issued", entity_id=iid, entity_label=row.title,
+              action="urge", summary=f"催收「{dept}」接收发文「{row.title}」",
+              detail=dept, operator=_username(user))
+    db.commit()
+    return _back(f"/issued/{iid}", ok=f"已催收「{dept}」（第 {count} 次）。")
 
 
 @router.get("/{iid}/edit")

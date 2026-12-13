@@ -63,7 +63,7 @@
       <tr>
         <td class="num"{% if d.secrecy_bg %} style="background:{{ d.secrecy_bg }};"{% endif %}>{{ loop.index }}</td>
         <td class="nowrap" style="font-size:12px;color:var(--text-3);">{{ d.doc_no or '—' }}</td>
-        <td class="title-cell {{ d.importance_tone }}"><a href="/docs/{{ d.id }}">{{ d.title }}</a>{% if d.is_private %} <span class="tag" style="background:var(--danger-bg);color:var(--danger);font-size:11px;">私密</span>{% endif %}</td>
+        <td class="title-cell {{ d.importance_tone }}"><a href="/docs/{{ d.id }}">{{ d.title }}</a>{% if d.is_private %} <span class="tag" style="background:var(--danger-bg);color:var(--danger);font-size:11px;">私密</span>{% endif %}{% if d.topic %}<div style="font-size:11px;font-weight:400;margin-top:2px;"><span class="tag teal" style="font-size:11px;">专题 · {{ d.topic }}</span></div>{% endif %}</td>
         <td class="nowrap">{{ d.received_date | d }}</td>
         <td class="nowrap">{{ d.deadline | d }}</td>
         <td class="nowrap">

@@ -36,12 +36,20 @@ from app.database import Base
 # ---------------------------------------------------------------- 字典常量
 
 # 任务状态机（封闭流转，不允许跳级）
+# 字典顺序 = 台账状态筛选下拉的显示顺序，所以整改的两个出口紧跟在「整改中」后面，
+# 不放在末尾 —— 筛选时它们和整改中是一组，离得远反而找不到。
 STATUS_LABELS = {
     "not_started": "未开始",
     "doing": "进行中",
     "reviewing": "待审核",
     "done": "已办结",
     "rectifying": "整改中",
+    # 整改的两个出口（2026-12-07，HAND-03）：整改中原来只能一路走到归档，
+    # 实际问题常卡在"既解决不了、又不该关掉"的中间地带，台账就烂在那里。
+    # 给两个出口：暂搁置 = 主动挂起（可恢复整改）；无需整改 = 判定不用改，直接闭环。
+    # 标签用「无需整改」而不是「已拒绝」，因为「已拒绝」和下面的「已退回」在台账里太像。
+    "shelved": "暂搁置",
+    "rect_denied": "无需整改",
     "rejected": "已退回",
     "resubmit": "重新提交",
     "archived": "已归档",
@@ -53,7 +61,13 @@ STATUS_FLOW = {
     "reviewing": ["done", "doing"],  # 通过 → 已办结；不通过 → 退回办理中
     "rejected": ["resubmit"],  # 被办理科室退回后，不再允许直接「开始办理」；须由责任科室重新提交，回到「未开始」后办理科室方可再次办理/拒收
     "done": ["rectifying", "archived"],  # 发现问题派生整改；无问题直接归档
-    "rectifying": ["archived"],  # 整改复查通过 → 归档闭环
+    # 整改中三出口：复查通过 → 归档；暂时推不动 → 暂搁置；判定不用改 → 无需整改
+    "rectifying": ["archived", "shelved", "rect_denied"],
+    # 暂搁置是"挂起"不是"关闭"：随时可恢复整改，也可直接判定无需整改。
+    # 不给它直达 archived —— 没整改完就归档等于把问题埋进历史库，这正是要防的。
+    "shelved": ["rectifying", "rect_denied"],
+    # 无需整改是有结论的状态，仍需归档才算闭环（归档闸照常校验，缺项可强制）
+    "rect_denied": ["archived"],
     "archived": [],
 }
 
@@ -66,7 +80,16 @@ STATUS_TONE = {
     "rejected": "danger",
     "resubmit": "warning",
     "archived": "muted",
+    # 暂搁置刻意用 warning 而不是 muted：挂起要看得见，用灰色就变成"看起来已闭环"，
+    # 那正是台账烂尾的起点。无需整改是有结论的收尾，用 muted 与已归档同色。
+    "shelved": "warning",
+    "rect_denied": "muted",
 }
+
+# 已收尾状态：不再算逾期、不再催办、不再算"未完成"。
+# 单独拎成一个常量，是为了避免各处写死 ("done", "archived") 时漏掉整改的新出口——
+# 漏一处就会出现"已判定无需整改却还在催办/还在算逾期"这种自相矛盾的页面。
+CLOSED_STATUS = ("done", "archived", "rect_denied")
 
 PRIORITY_LABELS = {"high": "高", "mid": "中", "low": "低"}
 
@@ -75,15 +98,30 @@ IMPORTANCE_LEVELS = ("一般", "重要", "紧急")
 IMPORTANCE_TONE = {"重要": "imp-important", "紧急": "imp-urgent"}
 
 # 台账图例配色：图例圆点与表格里的色标共用这一套（改这里，两处一起变）
-# 密级/紧急程度的值来自字典表，字典里新增的档位取不到色时回退灰色
+# 密级/紧急程度的值来自字典表。字典项在表单里提交的是 code（如 work/inner、
+# limit/normal），但后台可随时改 label —— 所以颜色表按 code 查，同时兼容旧的
+# 中文 label（公开/内部/秘密…，普通/加急/特急），避免老数据/出厂默认值失效。
+# 两套口径都列在这里，图例与台账统一用同一个查找函数 level_color()。
 SECRECY_COLORS = {
+    # 出厂默认（旧 label）
     "公开": "#3B6D11",  # 绿
     "内部": "#185FA5",  # 蓝
     "秘密": "#e0a020",  # 橙
     "机密": "#d9534f",  # 红
     "绝密": "#A32D2D",  # 深红
+    # 自定义字典（code + 当前 label）
+    "inner": "#185FA5",       # 内部资料 → 蓝
+    "内部资料": "#185FA5",
+    "work": "#e0a020",        # 工作秘密 → 橙
+    "工作秘密": "#e0a020",
 }
-URGENCY_COLORS = {"普通": "#c9c4ba", "加急": "#e0a020", "特急": "#d9534f"}
+URGENCY_COLORS = {
+    "普通": "#c9c4ba", "加急": "#e0a020", "特急": "#d9534f",
+    "normal": "#c9c4ba",      # 常规流转 → 灰
+    "常规流转": "#c9c4ba",
+    "limit": "#e0a020",       # 限时办结 → 橙
+    "限时办结": "#e0a020",
+}
 IMPORTANCE_COLORS = {"一般": "#c9c4ba", "重要": "#e0a020", "紧急": "#d9534f"}
 LEVEL_COLOR_FALLBACK = "#c9c4ba"
 
@@ -94,7 +132,28 @@ SECRECY_BG_COLORS = {
     "秘密": "#FAEEDA",  # 浅橙
     "机密": "#FCEBEB",  # 浅红
     "绝密": "#F6DADA",  # 稍深红
+    "inner": "#E6F1FB",       # 内部资料 → 浅蓝
+    "内部资料": "#E6F1FB",
+    "work": "#FAEEDA",        # 工作秘密 → 浅橙
+    "工作秘密": "#FAEEDA",
 }
+
+
+def level_color(kind: str, value: str, *, bg: bool = False) -> str:
+    """按 kind + 值取图例/表格色标，图例和台账共用，杜绝两边口径漂移。
+
+    kind: 'secrecy' / 'urgency' / 'importance'。
+    查不到（后台新增了字典档位还没配色）时回退灰色，绝不抛错。
+    """
+    if kind == "secrecy":
+        table = SECRECY_BG_COLORS if bg else SECRECY_COLORS
+    elif kind == "urgency":
+        table = URGENCY_COLORS
+    elif kind == "importance":
+        table = IMPORTANCE_COLORS
+    else:
+        table = {}
+    return table.get(value or "", LEVEL_COLOR_FALLBACK)
 
 PERIOD_LABELS = {
     "none": "不重复",
@@ -128,6 +187,9 @@ LOG_ACTION_LABELS = {
     "finish": "办结",
     "return": "退回重办",
     "derive": "派生整改",
+    "shelve": "暂搁置",
+    "unshelve": "恢复整改",
+    "deny_rectify": "判定无需整改",
     "archive": "归档闭环",
     "phase": "阶段更新",
     "urge": "催办",
@@ -139,6 +201,7 @@ LOG_ACTION_LABELS = {
 OP_ENTITY_LABELS = {
     "doc": "事件",
     "task": "任务",
+    "issued": "发文",
     "user": "账号",
     "staff": "人员",
     "dept": "科室",
@@ -153,6 +216,7 @@ OP_ACTION_LABELS = {
     "toggle": "启停",
     "perms": "授权",
     "reset": "重置密码",
+    "urge": "催收",
 }
 
 
@@ -224,6 +288,11 @@ class DictItem(Base):
 DICT_KINDS = [
     ("secrecy", "密级", "事件登记时的密级选项"),
     ("urgency", "紧急程度", "事件登记时的紧急程度选项"),
+    # 事件专题（2026-12-09，大杨要求）：专题由「自由填写」改为「先建档、再选择」。
+    # 原因是手填时打错一个字就会裂成两个桶（「医保自查」/「医保基金自查自纠」），
+    # 打印专题册时凑不齐，改回来还得逐条修。建档后表单是下拉选择，
+    # 需要新专题时在表单里现建（或来本页建），从此只有一套写法。
+    ("topic", "事件专题", "事件登记时可选的工作线；同一专题的事件可在打印中心出专题册"),
     ("asset_category", "资产分类", "资产管理里的设备分类选项"),
 ]
 
@@ -296,7 +365,7 @@ class TaskTypeStep(Base):
 DICT_FIXED_NOTE = [
     {
         "name": "任务状态",
-        "codes": "not_started / doing / reviewing / done / rectifying / archived",
+        "codes": "not_started / doing / reviewing / done / rectifying / shelved / rect_denied / archived",
         "why": "状态机封闭流转，改动会影响台账统计与流程校验",
     },
     {
@@ -330,6 +399,10 @@ class IncomingDoc(Base):
     urgency: Mapped[str] = mapped_column(String(20), default="普通")  # 紧急程度
     importance: Mapped[str] = mapped_column(String(20), default="一般")  # 重要程度（一般/重要/紧急）
     supervisor: Mapped[str] = mapped_column(String(80), default="")  # 督办层级 / 督办人
+    # 专题（2026-12-09）：把若干事件归到同一条工作线上，例如「2026 医保基金自查自纠」。
+    # 刻意用自由文本而不是字典表：专题是业务侧临时组合（跨年度、数量不定、常有新主题），
+    # 做字典还要维护后台增删改；表单里用 datalist 补全已有专题，既好复用又不用管。
+    topic: Mapped[str] = mapped_column(String(80), default="")
     summary: Mapped[str] = mapped_column(Text, default="")  # 事件要求摘要
     remark: Mapped[str] = mapped_column(Text, default="")
     # 登记者（用户名）：只有登记人本人（或管理员）可以修改事件内容
@@ -707,7 +780,7 @@ class Task(Base):
 
     @property
     def is_overdue(self) -> bool:
-        if self.status in ("done", "archived"):
+        if self.status in CLOSED_STATUS:
             return False
         return bool(self.due_date and self.due_date < date.today())
 

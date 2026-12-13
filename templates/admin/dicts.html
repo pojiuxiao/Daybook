@@ -139,7 +139,9 @@
 
         <div class="side-actions">
           <button class="btn primary small" type="submit" form="f-edit-{{ e.item.id }}">保存</button>
-          {% if not e.item.is_default and e.item.active %}
+          {# 专题下拉不读默认值（表单一律从「（不归专题）」起），
+             给专题显示「设默认」只会让人以为点了有用，所以跳过 #}
+          {% if g.kind != 'topic' and not e.item.is_default and e.item.active %}
           <form method="post" action="/admin/dicts/{{ e.item.id }}/default">
             <button class="btn small" type="submit">设默认</button>
           </form>

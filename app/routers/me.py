@@ -18,7 +18,7 @@ from app.templating import templates
 
 router = APIRouter()
 
-VALID_THEMES = {"default", "dark", "medical", "fresh"}
+VALID_THEMES = {"default", "dark", "medical", "fresh", "editorial"}
 
 
 class ThemePayload(BaseModel):

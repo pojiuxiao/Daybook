@@ -9,6 +9,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
+    CLOSED_STATUS,
     STATUS_FLOW,
     STATUS_LABELS,
     STATUS_TONE,
@@ -21,7 +22,10 @@ from app.models import (
 )
 
 # 未办结状态（用于统计"在办"）
-OPEN_STATUS = ("not_started", "doing", "reviewing", "rectifying")
+# 暂搁置（shelved）算在办：它是"挂起"不是"关闭"，挂起后照样占着台账、照样算逾期，
+# 否则一搁置就从统计里消失，正好变成烂尾的藏身处。
+# 无需整改（rect_denied）不算在办：它是有结论的收尾，归到「已完成未归档」那一档。
+OPEN_STATUS = ("not_started", "doing", "reviewing", "rectifying", "shelved")
 
 
 def viewer_dept_for(user: Optional[dict]) -> str:
@@ -193,8 +197,8 @@ def urge_task(db: Session, task, operator: str = "", note: str = "") -> dict:
     - 写一条 action='urge' 的办理记录（进打印稿的办理痕迹）。
     返回是否成功及原因。
     """
-    if task.status in ("done", "archived"):
-        return {"ok": False, "reason": "任务已办结或已归档，无需催办"}
+    if task.status in CLOSED_STATUS:
+        return {"ok": False, "reason": "任务已办结、已归档或已判定无需整改，无需催办"}
     task.urge_count = (task.urge_count or 0) + 1
     task.last_urge_at = datetime.now()
     task.urged_by = operator or task.urged_by or ""
@@ -513,12 +517,18 @@ def change_status(
     if action is None:
         if new_status == "doing" and old == "reviewing":
             action = "return"
+        elif new_status == "rectifying" and old == "shelved":
+            # 从暂搁置恢复整改：动作名要跟"派生整改"区分开，
+            # 否则办理痕迹里会出现一条莫名其妙的「派生整改」，看不出是恢复。
+            action = "unshelve"
         else:
             action = {
                 "doing": "progress",
                 "reviewing": "submit",
                 "done": "finish",
                 "rectifying": "derive",
+                "shelved": "shelve",
+                "rect_denied": "deny_rectify",
                 "archived": "archive",
             }.get(new_status, "remark")
 
@@ -619,11 +629,11 @@ def archive_chain_if_closed(db: Session, task: Task, operator: str = "") -> None
         return
 
     siblings = _collect_chain(db, root)
-    if all(t.status in ("done", "archived") for t in siblings):
+    if all(t.status in CLOSED_STATUS for t in siblings):
         # 自动归档走同一道闸：整链办完但材料没交，就停在「已办结」等人补
         blocked: list[str] = []
         for t in siblings:
-            if t.status == "done":
+            if t.status in CLOSED_STATUS and t.status != "archived":
                 blocked += [f"{t.code} {b}" for b in archive_blockers(db, t)]
         if blocked:
             db.add(
@@ -874,15 +884,15 @@ def sync_task_progress_from_phases(db: Session, task: Task) -> None:
 
 
 def delete_incomplete_tasks_by_def(db: Session, defn: TaskDef, operator: str = "") -> int:
-    """停用周期定义时，删除该定义已生成且**未完成**的实例（不删 done / archived）。
+    """停用周期定义时，删除该定义已生成且**未完成**的实例（不删已收尾的）。
 
-    - 未完成 = 状态不在 {"done", "archived"}（即台账里还在办的）
+    - 未完成 = 状态不在 CLOSED_STATUS（即台账里还在办的；暂搁置算未完成，一并删）
     - 物理删除各任务的归档文件，再用 ORM 级联清掉阶段 / 办理记录 / 附件 / 文件行
     - 返回删除的条数
     """
     from app.services import archive as arch
 
-    done_set = {"done", "archived"}
+    done_set = set(CLOSED_STATUS)
     tasks = (
         db.query(Task)
         .filter(Task.def_id == defn.id, Task.status.notin_(done_set))
@@ -958,6 +968,10 @@ def query_tasks(
         q = q.filter(Task.type_id == type_id)
     if status == "open":
         q = q.filter(Task.status.in_(OPEN_STATUS))
+    elif status == "closed_pending":
+        # 「已完成未归档」指标卡的落地页：已办结 + 已判定无需整改（两者都在等归档）。
+        # 与 stats() 的 done_pending 同口径，否则卡片数字和点进去的列表对不上。
+        q = q.filter(Task.status.in_(("done", "rect_denied")))
     elif status == "overdue":
         q = q.filter(Task.due_date < date.today(), Task.status.in_(OPEN_STATUS))
     elif status == "due_soon":
@@ -1031,8 +1045,9 @@ def stats(db: Session, year: Optional[int] = None, viewer_dept: str = "") -> dic
 
     口径（2026-10-15 大杨定）：六张卡自洽 ——
         总任务 = 在办 + 已完成未归档 + 已归档
-    - 在办：状态属于 OPEN_STATUS（未开始/进行中/待审核/整改中），**归档、已办结都不算在办**
+    - 在办：状态属于 OPEN_STATUS（未开始/进行中/待审核/整改中/暂搁置），**归档、已办结都不算在办**
     - 三日内到期 / 已逾期：都只在**在办件**里数（办结、归档的不再谈到期逾期）
+    - 无需整改：有结论但还没归档，与「已办结」同归「已完成未归档」这一档
     - viewer_dept：普通用户按科室过滤时，统计卡同步只数本科室相关任务，与列表一致。
     """
     year = year or date.today().year
@@ -1046,7 +1061,7 @@ def stats(db: Session, year: Optional[int] = None, viewer_dept: str = "") -> dic
 
     today = date.today()
     open_n = sum(1 for t in in_year if t.status in OPEN_STATUS)
-    done_pending = sum(1 for t in in_year if t.status == "done")
+    done_pending = sum(1 for t in in_year if t.status in ("done", "rect_denied"))
     archived_n = sum(1 for t in in_year if t.status == "archived")
     overdue_n = sum(
         1
@@ -1069,6 +1084,148 @@ def stats(db: Session, year: Optional[int] = None, viewer_dept: str = "") -> dic
         "overdue": overdue_n,
         "due_soon": due_soon_n,
         "rectify_open": sum(1 for t in all_tasks if t.relation == "rectify" and t.status in OPEN_STATUS),
+    }
+
+
+# ---------------------------------------------------------------- 首页关注区
+
+# 紧急 / 重要都是中文字典值（普通·加急·特急 / 一般·重要·紧急），字符串比较没有意义，
+# 排序必须显式定权。缺省值（空串、未登记）一律按最低档，不能让"没填"排到前面。
+_URG_RANK = {"特急": 3, "加急": 2, "普通": 1}
+_IMP_RANK = {"紧急": 3, "重要": 2, "一般": 1}
+
+
+def focus_block(
+    db: Session,
+    user: Optional[dict],
+    year: Optional[int] = None,
+    limit: int = 8,
+) -> Optional[dict]:
+    """首页「需要关注」区块（2026-12-07，HAND-01 + HAND-02 合并实现）。
+
+    按角色换视角，**口径与台账列表、统计卡完全一致**（同一个 query_tasks 出来，
+    链接一律带 view=all，保证卡片上的数字和点进去的条数对得上）：
+
+    - 管理员 / 权限用户（领导）：全院逾期、三日内到期、待审核、暂搁置 + 全院待审核清单
+    - 普通用户且为科室督办人：本科室同样四项 + 本科室待审清单
+    - 普通用户办理人：待我办、本科室逾期/临期/暂搁置 + 待我办清单
+
+    「待我办」只认**该我动手**的状态，不是"跟我有关的全部"：
+    - 办理科室：未开始 / 进行中（该开始、该推进）
+    - 责任科室：已退回（该重新提交）
+    - 督办人：待审核（该审）
+    办理人自己提交上去等审的单子**不算待我办**——那是在等别人，挂在这里只会虚增。
+
+    排序（HAND-02）：逾期天数 ↓ → 紧急度 ↓ → 重要度 ↓ → 时限近 → id。
+    逾期排最前，是因为"已经欠着"比"比较急"更该先处理；同逾期天数再比紧急度。
+
+    返回 None 表示整块不渲染：没有人员归属、或四项全是 0 且无待办时，不占页面。
+    """
+    if not user:
+        return None
+    role = (user.get("role") or "").strip()
+    dept = (user.get("dept") or "").strip()
+    staff_role = (user.get("staff_role") or "").strip()
+    is_leader = role in ("admin", "privileged")
+    if not is_leader and (role != "user" or not dept):
+        # 普通用户没绑人员（dept 空）时看不到任何任务，给块空区只会误导
+        return None
+
+    y = year or date.today().year
+    today = date.today()
+    # view="all"：与 stats() 同口径（统计卡也是全量数，不折周期任务），
+    # 链接也带 view=all，否则卡片说 5 条、点进去主线视图只剩 3 条，最容易被当成 bug。
+    tasks = query_tasks(
+        db,
+        year=y,
+        view="all",
+        viewer_dept="" if is_leader else dept,
+        viewer_user=user,
+    )
+
+    open_tasks = [t for t in tasks if t.status in OPEN_STATUS]
+    # 「待我办」不能只在 OPEN_STATUS 里挑：**已退回(rejected)** 既不算在办、也不算已办结，
+    # 但它恰恰是"该我重新提交"的活。只按在办取会把它漏掉，退回的单子就彻底没人管了。
+    live_tasks = [t for t in tasks if t.status not in CLOSED_STATUS]
+    overdue = [t for t in open_tasks if t.due_date and t.due_date < today]
+    due_soon = [
+        t for t in open_tasks
+        if t.due_date and today <= t.due_date <= today + timedelta(days=3)
+    ]
+    reviewing = [t for t in live_tasks if t.status == "reviewing"]
+    shelved = [t for t in open_tasks if t.status == "shelved"]
+
+    qs = f"year={y}&view=all"
+
+    if is_leader:
+        kind, scope, mine_label = "leader", "全院", "待我审核（全院）"
+        mine = list(reviewing)
+    elif staff_role == "supervisor":
+        kind, scope, mine_label = "supervisor", f"{dept}", "本科室待审"
+        mine = [
+            t for t in reviewing if t.dept == dept or t.handle_dept == dept
+        ] + [t for t in live_tasks if t.status == "rejected" and t.dept == dept]
+    else:
+        kind, scope, mine_label = "handler", f"{dept}", "待我办"
+        mine = [
+            t for t in live_tasks
+            if t.status in ("not_started", "doing") and t.handle_dept == dept
+        ] + [t for t in live_tasks if t.status == "rejected" and t.dept == dept]
+
+    def _key(t: Task):
+        od = (today - t.due_date).days if (t.due_date and t.due_date < today) else 0
+        return (
+            -od,
+            -_URG_RANK.get(t.urgency or "普通", 1),
+            -_IMP_RANK.get(t.importance or "", 0),
+            t.due_date or date.max,
+            t.id,
+        )
+
+    mine.sort(key=_key)
+    mine_total = len(mine)
+    for t in mine:
+        # 模板里只显示"逾期 N 天"，避免在模板里再做日期减法
+        dl = t.days_left
+        t.overdue_days = -dl if (dl is not None and dl < 0) else 0
+    mine = mine[:limit]
+
+    if kind == "handler":
+        cards = [
+            {"label": "待我办", "value": mine_total, "tone": "danger" if mine_total else "",
+             # 有清单就跳到下面的清单；没有就退回在办列表，别指向一个不存在的锚点
+             "href": "#focus-mine" if mine_total else f"/?{qs}&status=open",
+             "hint": "未开始 / 进行中里由我科室办理的，以及被退回待重新提交的"},
+            {"label": "本科室逾期", "value": len(overdue), "tone": "danger" if overdue else "",
+             "href": f"/?{qs}&status=overdue", "hint": "我科室的在办件里已过完成时限的"},
+            {"label": "本科室三日内到期", "value": len(due_soon), "tone": "warning" if due_soon else "",
+             "href": f"/?{qs}&status=due_soon", "hint": "还剩 3 天及以内，得排进这周"},
+            {"label": "本科室暂搁置", "value": len(shelved), "tone": "warning" if shelved else "",
+             "href": f"/?{qs}&status=shelved", "hint": "主动挂起的整改，挂久了要有人管"},
+        ]
+    else:
+        cards = [
+            {"label": "已逾期", "value": len(overdue), "tone": "danger" if overdue else "",
+             "href": f"/?{qs}&status=overdue", "hint": "在办件里已过完成时限（已办结、已归档不算）"},
+            {"label": "三日内到期", "value": len(due_soon), "tone": "warning" if due_soon else "",
+             "href": f"/?{qs}&status=due_soon", "hint": "还剩 3 天及以内"},
+            {"label": "待审核", "value": len(reviewing), "tone": "info" if reviewing else "",
+             "href": f"/?{qs}&status=reviewing", "hint": "办理科室交上来的，等审核放行"},
+            {"label": "暂搁置", "value": len(shelved), "tone": "warning" if shelved else "",
+             "href": f"/?{qs}&status=shelved", "hint": "挂起的整改，挂久了就是烂尾"},
+        ]
+
+    if mine_total == 0 and not any(c["value"] for c in cards):
+        return None
+
+    return {
+        "kind": kind,
+        "scope_label": scope,
+        "cards": cards,
+        "mine": mine,
+        "mine_total": mine_total,
+        "mine_label": mine_label,
+        "limit": limit,
     }
 
 

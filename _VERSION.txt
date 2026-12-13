@@ -1,18 +1,20 @@
-0.14.0
+0.15.0
 # 更新说明（给用系统的人看）
-- 新增「资产管理」模块：四视图（总览 / 出入库 / 维修 / 报废），资产详情右侧抽屉，单据驱动台账（入库/出库/领用/借用/送修/报废，状态由单据推导）。全院设一个「物资仓库」科室统一出入库，其它科室只能申领、报修、报废申请，仓库督办确认/审批。
-- 资产支持一单多台、维修验收自动生成返回单、报废驳回精确回滚、逾期借用提醒、Excel 导入导出；测试用的 54 台资产数据已按新规则重建（仓库在库 15、各科室在用 19、借用 3、维修中 3、待报废 3、已报废 3 等）。
-- 业务模块授权推广到全站 7 个模块（任务台账 / 事件登记 / 发文登记 / 资产管理 / 档案库 / 周期任务定义 / 打印中心）。权限跟着人员走：未绑账号的账号啥模块都进不去，督办自动吃本科室已开通的模块，办理人按科室∩个人勾选；管理员在「后台 → 模块授权」逐个开关，改完即时生效。
-- 无权限时侧栏隐藏入口、直接输地址回首页并提示，不再抛 403；首页无任务权限时显示「可用模块」导航页，不泄露台账字段。跨模块的打印/导出/新增事件按钮按权限显隐。
-- 交付物改成必交：拆解行可勾「必交」，上传真实附件才算交齐，缺项时办结/提交审核会被拦住并列出名称；管理员可强制跳过并留痕。老任务不受影响（老材料项默认选交）。
-- 后台人员/科室页改「查看 / 编辑」两态，点编辑才出输入框；科室面板撤掉「发文授权」列，发文权限统一收口到「模块授权」页。
-- 数据备份文件名带版本号（如 `backup_20261206_100756_v0.14.0.zip`），备份包内说明也写系统版本；老格式继续兼容。
-- 「从发文导入」并入「新增事件」：事件表单上方直接选待接收发文带入，不用再跳单独页面；拆解时限校验恢复（以事件收文日期为基准，只校验手填的值）。旧入口保留供一份发文拆多个事件。
+- 新增「专题」：事件可以挂专题名（如「医保基金自查自纠」），先建档再选，表单输入自动补全已有专题；打印中心新增「按专题出册」，同一专题的事件、任务、附件汇总成一本 A4 册子，按事件先后排。跨年度、临时主题都能归到一起。
+- 新增第五套主题「报刊编辑式」（editorial）：米黄新闻纸底、衬线标题、朱砂主色、直角细线框、三线表、等宽数字，带刊头与编号章节。原有四套主题零影响，可在「个人设置 → 界面主题」切换，随时切回。
+- 首页按角色显示关注点：领导看全院逾期/异常与待审，督办看本科室，办理人看待我办（只列该自己动手的，自己提交等审的不算）；待我办按「逾期→紧急→重要→时限近」排序，取最急的前 8 项。顶部六项统计改为一行文字，不再占大卡片。
+- 整改中新增两个出口：「暂搁置」（算在办、照算逾期、照可催办）与「无需整改」（不计在办，归已完成未归档）。理由必填、留在办理记录里；暂搁置可恢复整改。
+- 资产管理补齐导入导出入口与打印报表：总览/出入库页加导出 Excel、打印台账、导入 Excel、下载模板；打印分台账与流水两种，A4 横向，带汇总、状态分布、科室分布与签字栏；页面筛选条件与导出/打印内容保持一致。
+- 事件台账图例色标修复：密级/紧急程度改成按字典 code 和名称双口径取色，后台字典改成自定义档位后，图例与序号格能正确上色，不再出现白块灰点。
+- 待接收发文提醒改为浅红更醒目；发文列表标题右侧显示「（N 未接收）」，悬停可见明细；未接收科室数一眼看清。
 
 # 技术变更（给维护者看）
-- 新增 7 个迁移（共 21 个）：m_0014 交付物必交列；m_0015~m_0018 资产七表（assets/asset_logs/asset_repairs/asset_scraps/asset_files/asset_moves/asset_move_items）+ 幂等加列；m_0019 模块授权两表（dept_modules/staff_modules）按现状初始化；m_0020 全站 7 模块按现状全开（升级当天没人被误关）。全部只加表加列，不删业务数据。
-- 新文件：app/routers/assets.py、app/services/asset_service.py、app/services/perm_service.py、templates/assets/*、static/css/assets.css、static/js/assets.js、templates/admin/modules.html、templates/no_module.html、static/js/deliverables.js。
-- 权限判定唯一入口 `app/services/perm_service.py::allowed_modules`；中间件算 `request.state.modules`，模板 `can_use()`、路由 `require_module()` 都读它。后台 7 个权限点（staffs/dicts/types/assets/system/backup/danger）不掺科室。
-- 全局配置 `settings.asset_store_dept`（后台「模块授权」页顶部设置，正式库为「物资仓库」）；`is_store`/`store_dept` 由中间件写进 user 快照，权限函数只读快照不查库。
-- 新增 `tests/review/test_assets_e2e.py`（145/145）、`test_module_grants_e2e.py`（84/84）、`test_deliverable_required.py`、`test_doc_import_merge_e2e.py`（32/32）；G2-8 守卫测试 39/39 转绿。14 套回归全绿。
-- 版本号 0.13.0 → 0.14.0（_VERSION.txt 与 app/__init__.py 同步）；已 commit + tag v0.14.0。
+- 新增 2 个迁移（共 23 个）：m_0021 给 `incoming_docs` 加 `topic` 列；m_0022 把数据里出现过的老专题名回填到字典 `dict_items(kind='topic')`。只加列加数据，不删业务数据。专题先建档再选，手填会裂桶，故表单末项「＋ 新建专题…」现场建档。
+- 新文件：`app/services/doc_service.py`（topic_options/topic_overview/docs_of_topic/topic_bundle）、`static/css/editorial.css`、`static/js/doc_topic.js`、`templates/print/topic.html`、`templates/assets/print.html`。
+- `app/models.py` 新增 `level_color(kind, value, bg=)` 统一取色入口（code + 当前 label 双键兼容），注册为模板全局；图例三处与台账序号格同源，杜绝两边口径不一致。
+- 首页 `focus_block()` 三视角复用 `query_tasks(view='all')`，卡片链接统一带 `view=all`，与统计同口径；`rejected` 不在 `OPEN_STATUS`，待我办从「未关闭」集合取。排序在 Python 层做（urgency/importance 是派生属性，非数据库列）。
+- 整改出口状态机：`rectifying→[archived,shelved,rect_denied]`、`shelved→[rectifying,rect_denied]`、`rect_denied→[archived]`；伪状态 `status=closed_pending` 是「已完成未归档」落地页。理由只写 `TaskLog`，不加列。
+- 打印报表金额列是字符串，求和走 `Decimal` 容错，脏值按 0；`_filtered_assets()` 让导出与打印共用筛选口径。
+- 新增 `test_topic_e2e.py`（53/53）、`test_topic_dict_e2e.py`（67/67）、`test_editorial_theme.py`（21/21）、`test_focus_block_e2e.py`（53/53）、`test_rect_exits_e2e.py`（65/65）、`test_asset_io_print_e2e.py`（49/49）；17 套回归全绿。
+- 发版基建：`tests/review/` 下所有下划线开头的目录/文件（截图、复现脚本）统一排除，不再逐个列名；gitignore 与两个打包脚本口径一致。
+- 版本号 0.14.0 → 0.15.0（_VERSION.txt 与 app/__init__.py 同步）；已 commit + tag v0.15.0。

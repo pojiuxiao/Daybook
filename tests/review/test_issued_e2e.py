@@ -79,6 +79,9 @@ from app.models import DeptModule, StaffModule  # noqa: E402
 db.add_all([
     DeptModule(dept="信息科", module="issued"),
     StaffModule(staff_id=2, module="issued"),   # 李四（信息科办理人）
+    # 财务科也开发文查看权限：用于验证「接收科室能看详情页但不能催收」
+    DeptModule(dept="财务科", module="issued"),
+    StaffModule(staff_id=3, module="issued"),
 ])
 # 2026-12-06 全站授权：其余五个模块按 m_0020 口径全开（等价升级前「登录即可用」），
 # 否则本用例里 /docs 这类页面会被新守卫拦掉，跟发文权限无关的断言会一起红。
@@ -154,6 +157,13 @@ if issued and issued.files:
     check("附件文件真实存在", (arch.ARCHIVE_DIR / issued.files[0].stored_path).exists())
 iid = issued.id
 db.close()
+
+# 列表页标题右侧标出未接收科室数（2026-12-12）
+r = xx.get("/issued", follow_redirects=False)
+check("发文列表标题右侧显示未接收数",
+      r.status_code == 200 and "（2未接收）" in r.text and 'class="iss-title-row"' in r.text,
+      str(r.status_code))
+check("列表未接收提示带说明title", 'title="还有 2 个接收科室未接收"' in r.text)
 
 # ---- 3b. 顶部「未接收来文」消息条：按接收科室分开算 ----
 r = yb.get("/", follow_redirects=False)
@@ -236,6 +246,9 @@ r = cw.get("/", follow_redirects=False)
 check("财务科未接收仍提示", r.status_code == 200 and "有 <b>1</b> 份发文待接收" in r.text, str(r.status_code))
 r = yb.get(f"/docs/new/from-issued?issued_id={iid}", follow_redirects=False)
 check("来文列表标出已接收", r.status_code == 200 and "已接收" in r.text, str(r.status_code))
+r = xx.get("/issued", follow_redirects=False)
+check("医保办接收后列表未接收数减1",
+      r.status_code == 200 and "（1未接收）" in r.text and "（2未接收）" not in r.text, str(r.status_code))
 r = sj.get("/", follow_redirects=False)
 check("非接收科室始终无提示", r.status_code == 200 and "份发文待接收" not in r.text, str(r.status_code))
 
@@ -247,6 +260,64 @@ r = sj.post("/docs/new/from-issued", data={
 }, follow_redirects=False)
 check("非接收科室导入被拦", r.status_code in (302, 303) and "err=" in r.headers.get("location", ""),
       r.headers.get("location", ""))
+
+# ---- 6b. 详情页左右分栏 + 接收状态面板 + 催收（2026-12-09）----
+r = xx.get(f"/issued/{iid}", follow_redirects=False)
+html_detail = r.text if r.status_code == 200 else ""
+check("发文详情页正常", r.status_code == 200, str(r.status_code))
+check("详情页左右分栏容器", 'class="issued-detail-grid"' in html_detail)
+check("左侧发文信息卡", 'class="card id-info"' in html_detail)
+check("右侧接收状态面板", 'class="card id-receipt"' in html_detail)
+check("状态面板显示已接收/未接收计数", "1 / 2 已接收" in html_detail)
+check("状态面板显示已接收科室", "医保办" in html_detail and "已接收" in html_detail)
+check("状态面板显示未接收科室", "财务科" in html_detail and "未接收" in html_detail)
+check("未接收科室带催收表单", 'action="/issued/%d/urge"' % iid in html_detail
+      and 'value="财务科"' in html_detail)
+check("已接收科室不带催收按钮", 'value="医保办"' not in html_detail)
+check("催收提示注明只留痕不代为接收", "催收只作提醒留痕" in html_detail)
+
+# 接收科室（财务科有查看权限但非发文方）看不到催收按钮
+r = cw.get(f"/issued/{iid}", follow_redirects=False)
+check("接收科室看不到催收按钮", r.status_code == 200 and "/urge" not in r.text, str(r.status_code))
+
+# 非发文科室催收被拦
+r = cw.post(f"/issued/{iid}/urge", data={"dept": "财务科"}, follow_redirects=False)
+check("接收科室无权催收", r.status_code in (302, 303) and "err=" in r.headers.get("location", ""),
+      r.headers.get("location", ""))
+
+# 发文科室催收：写日志、不改接收状态
+r = xx.post(f"/issued/{iid}/urge", data={"dept": "财务科"}, follow_redirects=False)
+check("发文科室催收返回303", r.status_code in (302, 303), str(r.status_code))
+check("催收成功提示带次数", "ok=" in r.headers.get("location", ""), r.headers.get("location", ""))
+db = dbmod.SessionLocal()
+from app.models import OpLog
+urge_logs = db.query(OpLog).filter(OpLog.entity == "issued", OpLog.entity_id == iid,
+                                   OpLog.action == "urge", OpLog.detail == "财务科").all()
+check("催收写入审计日志1条", len(urge_logs) == 1, str(len(urge_logs)))
+check("催收日志记下操作人", urge_logs and urge_logs[0].operator == "u_xx",
+      urge_logs[0].operator if urge_logs else "")
+check("催收不改接收状态", "财务科" not in db.get(IssuedDoc, iid).received_list)
+db.close()
+
+# 再催一次：计数 +1，详情页显示「已催 2 次」
+r = xx.post(f"/issued/{iid}/urge", data={"dept": "财务科"}, follow_redirects=False)
+check("重复催收返回303", r.status_code in (302, 303), str(r.status_code))
+r = xx.get(f"/issued/{iid}", follow_redirects=False)
+check("详情页显示已催2次", "已催 2 次" in r.text)
+check("催收人是信息科用户", "u_xx" in r.text)
+
+# 已接收科室不可催收；不在名单里的科室不可催收
+r = xx.post(f"/issued/{iid}/urge", data={"dept": "医保办"}, follow_redirects=False)
+check("已接收科室催收被拦", r.status_code in (302, 303) and "err=" in r.headers.get("location", ""),
+      r.headers.get("location", ""))
+r = xx.post(f"/issued/{iid}/urge", data={"dept": "审计科"}, follow_redirects=False)
+check("非名单科室催收被拦", r.status_code in (302, 303) and "err=" in r.headers.get("location", ""),
+      r.headers.get("location", ""))
+
+# 后台日志页能读到催收记录（OP_ACTION_LABELS 加了 urges 标签）
+r = admin.get("/admin/oplogs", follow_redirects=False)
+check("后台日志页正常", r.status_code == 200, str(r.status_code))
+check("后台日志显示催收中文标签", r.status_code == 200 and "催收" in r.text)
 
 # ---- 7. 编辑/删除发文：user 是 dict 快照，不能点 .username（2026-12-01 500 修复）----
 r = xx.post(f"/issued/{iid}/edit", data={

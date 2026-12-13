@@ -113,6 +113,17 @@ button.link.danger { color: var(--danger); }
 .asset-app .btn.ghost { background: transparent; }
 
 /* ---------------------------------------------------------------- 视图切换 */
+/* 数据工具条：导入导出与打印报表。跟视图切换同一视觉密度，不抢主操作。 */
+.asset-app .view-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 16px; }
+.asset-app .tool-btn {
+  height: 29px; padding: 0 11px; display: inline-flex; align-items: center;
+  border: 1px solid var(--line); border-radius: 7px;
+  background: var(--card); color: var(--ink-2); font-size: 11.5px;
+  transition: color .16s, border-color .16s, background .16s;
+}
+.asset-app .tool-btn:hover { color: var(--ink); border-color: var(--ink-3); background: var(--card-2); text-decoration: none; }
+.asset-app .tool-btn.subtle { color: var(--ink-3); }
+
 .asset-app .view-switch {
   display: inline-flex; align-items: center; gap: 2px; padding: 3px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--card);
@@ -582,6 +593,60 @@ button.link.danger { color: var(--danger); }
 }
 @media print {
   .asset-app { background: #fff; margin: 0; padding: 0; }
-  .asset-app .quick-actions, .asset-app .view-switch, .asset-app .rail,
+  .asset-app .quick-actions, .asset-app .view-switch, .asset-app .view-tools, .asset-app .rail,
   .asset-app .drawer, .asset-app .modal, .asset-app .flash { display: none !important; }
+}
+
+/* ============================================================
+   发文详情页（2026-12-09）：信息卡收窄靠左 + 右侧接收状态面板
+   全部限定 .issued-detail-grid，不影响其它页面；颜色走主题变量。
+   ============================================================ */
+.issued-detail-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 14px; align-items: start;
+}
+.issued-detail-grid .card { min-width: 0; }
+@media (max-width: 1180px) {
+  .issued-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.issued-detail-grid .detail-table th { white-space: nowrap; }
+.issued-detail-grid .detail-table td { overflow-wrap: anywhere; }
+
+.issued-detail-grid .id-receipt .card-head { gap: 8px; }
+.issued-detail-grid .id-receipt .card-head .hint { margin-left: auto; white-space: nowrap; }
+.id-receipt-list { padding: 4px 0; }
+.id-recv-row { padding: 9px 14px; border-bottom: 1px solid var(--border); }
+.id-recv-row:last-child { border-bottom: 0; }
+.id-recv-line { display: flex; align-items: center; gap: 8px; }
+.id-recv-dept {
+  display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0;
+  font-size: 13px; color: var(--text); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.id-recv-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
+.id-recv-row.done .id-recv-dot { background: var(--success); }
+.id-recv-row.pending .id-recv-dot { background: var(--warning); }
+/* 发文列表标题右侧「N 未接收」提示（2026-12-12）：一眼看出还有哪些文件没收齐。
+   颜色跟随元素自身 CSS，不特地指定颜色——五套皮肤自动适配。 */
+.iss-title-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.iss-title-row > a { flex: 1 1 auto; min-width: 0; }
+.iss-unrecv {
+  flex: 0 0 auto; margin-left: auto; white-space: nowrap;
+  font-family: var(--ed-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px; font-weight: 600; color: currentColor;
+  padding: 1px 5px; border: 1px solid var(--border-2, var(--line));
+  border-radius: 2px; background: var(--surface-2, transparent);
+}
+.id-recv-line .tag { flex: none; font-size: 11px; }
+.id-recv-sub {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 6px 0 0 14px;
+}
+.id-urge-note { font-size: 11.5px; color: var(--warning); }
+.id-urge-note.muted { color: var(--text-3); }
+.id-recv-sub form { margin: 0; }
+.id-recv-empty { padding: 16px 14px; font-size: 12px; color: var(--text-3); }
+.id-recv-foot {
+  padding: 9px 14px; border-top: 1px solid var(--border);
+  background: var(--surface-2); font-size: 11px; color: var(--text-3); line-height: 1.6;
 }

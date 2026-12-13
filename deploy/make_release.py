@@ -271,6 +271,11 @@ def should_skip(path: Path, rel: str) -> str:
         return "缓存/环境目录"
     if is_artifact_dir(name) or any(is_artifact_dir(part) for part in path.parts):
         return "测试截图/产物"
+    # tests/review 下所有下划线开头的目录/文件都是临时产物（截图/复现/检查脚本）
+    if rel.startswith("tests/review/"):
+        tail_parts = rel[len("tests/review/"):].split("/")
+        if any(p.startswith("_") for p in tail_parts):
+            return "测试临时产物"
     if path.suffix.lower() in SKIP_SUFFIXES:
         return f"{path.suffix} 文件"
     return ""

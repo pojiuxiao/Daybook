@@ -605,6 +605,18 @@
           <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">提交审核</button>
         </form>
         {% endif %}
+        {% elif s == 'shelved' %}
+        {# 整改出口一：暂时推不动就挂起。挂起后仍算在办、仍算逾期，只是标明"当前没在推" #}
+        <button class="btn" type="button" data-edit="shelveDlg">暂搁置</button>
+        {% elif s == 'rect_denied' %}
+        {# 整改出口二：判定不用整改，有结论即可归档闭环 #}
+        <button class="btn" type="button" data-edit="denyDlg">判定无需整改</button>
+        {% elif s == 'rectifying' and task.status == 'shelved' %}
+        {# 从暂搁置恢复整改：回到整改中，继续走复查 → 归档 #}
+        <form method="post" action="/tasks/{{ task.id }}/status">
+          <input type="hidden" name="to" value="rectifying">
+          <button class="btn primary" type="submit">恢复整改</button>
+        </form>
         {% else %}
         <form method="post" action="/tasks/{{ task.id }}/status">
           <input type="hidden" name="to" value="{{ s }}">
@@ -770,6 +782,46 @@
     </div>
     <div class="dlg-foot">
       <button class="btn danger" type="submit">确认拒收并退回</button>
+      <button class="btn" type="button" data-close>取消</button>
+    </div>
+  </form>
+</dialog>
+
+{# 暂搁置弹窗：整改推不动时挂起，必须写原因（2026-12-07，整改出口一） #}
+<dialog id="shelveDlg" class="task-dlg">
+  <form method="post" action="/tasks/{{ task.id }}/status">
+    <input type="hidden" name="to" value="shelved">
+    <div class="dlg-head">
+      <h3>暂搁置整改</h3>
+      <span class="tag warning">整改中</span>
+    </div>
+    <div class="field">
+      <label>挂起原因 <span style="color:var(--danger)">*</span></label>
+      <textarea name="note" rows="3" required placeholder="例如：等待上级明确整改口径，暂无法推进；已电话请示，等书面答复"></textarea>
+      <span class="hint" style="font-size:11px;color:var(--text-3);">挂起后仍算在办、仍算逾期，只是标明当前没在推；条件具备时可「恢复整改」。</span>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="submit">确认暂搁置</button>
+      <button class="btn" type="button" data-close>取消</button>
+    </div>
+  </form>
+</dialog>
+
+{# 判定无需整改弹窗：有依据地关掉整改，必须写依据（2026-12-07，整改出口二） #}
+<dialog id="denyDlg" class="task-dlg">
+  <form method="post" action="/tasks/{{ task.id }}/status">
+    <input type="hidden" name="to" value="rect_denied">
+    <div class="dlg-head">
+      <h3>判定无需整改</h3>
+      <span class="tag muted">整改中</span>
+    </div>
+    <div class="field">
+      <label>判定依据 <span style="color:var(--danger)">*</span></label>
+      <textarea name="note" rows="3" required placeholder="例如：经复核该问题系系统误报，原始凭证齐全，无需整改"></textarea>
+      <span class="hint" style="font-size:11px;color:var(--text-3);">判定后不再需要整改，可继续「归档闭环」；依据记入办理痕迹，供事后复核。</span>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" type="submit">确认判定</button>
       <button class="btn" type="button" data-close>取消</button>
     </div>
   </form>

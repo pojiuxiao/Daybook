@@ -103,6 +103,10 @@ def skip_reason(rel: str) -> str:
         return "缓存/环境目录"
     if any(is_artifact_dir(p) for p in parts):
         return "测试截图/产物"
+    # tests/review 下所有下划线开头的目录/文件都是临时产物（截图/复现/检查脚本）
+    if len(parts) >= 3 and parts[0] == "tests" and parts[1] == "review":
+        if any(p.startswith("_") for p in parts[2:]):
+            return "测试临时产物"
     if Path(name).suffix.lower() in EXCLUDE_SUFFIX:
         return f"{Path(name).suffix} 文件"
     return ""

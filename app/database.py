@@ -73,6 +73,8 @@ def _ensure_columns() -> None:
             # 私密事件（2026-11-06）：仅登记人+指定用户可见，拆解任务继承
             "is_private": "BOOLEAN NOT NULL DEFAULT 0",
             "allowed_viewers": "VARCHAR(400) NOT NULL DEFAULT ''",
+            # 专题（2026-12-09）：把若干事件归到同一条工作线，打印中心据此出专题册
+            "topic": "VARCHAR(80) NOT NULL DEFAULT ''",
         },
         # 用户关联人员（2026-10-26）：后台建号时绑定 staffs，为审核流程铺垫。
         # 只能加列（SQLite 的 ALTER 不支持后加外键），外键与唯一性在应用层 + 迁移索引里保证。

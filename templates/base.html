@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
   <link rel="stylesheet" href="{{ asset_url('css/theme.css') }}">
   <link rel="stylesheet" href="{{ asset_url('css/assets.css') }}">
+  {# 报刊编辑式（editorial）版式层：全限定 :root[data-theme="editorial"]，四套原主题不受影响 #}
+  <link rel="stylesheet" href="{{ asset_url('css/editorial.css') }}">
   <style>
     /* 侧栏「当前登录」卡片（2026-10-24 大杨要求美化）。
        只作用于下列 user-* / logout-link 类，app.css 里原本没有这几个类的定义，
@@ -76,6 +78,11 @@
       box-shadow: 0 6px 20px rgba(0, 0, 0, .12), 0 1px 3px rgba(0, 0, 0, .06);
     }
     .incoming-bar:hover { text-decoration: none; filter: brightness(.98); }
+    /* 有未接收发文时整条转浅红（2026-12-09 大杨要求）：黄色读作"提示"，红色读作"还有活没干"。
+       只加在这个状态上，不覆盖基类——「账号未关联人员」那条仍走 warning 配色，免得两件事混成一件。 */
+    .incoming-bar.is-pending {
+      border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger);
+    }
     .incoming-bar b { font-size: 13px; }
     .incoming-dot {
       width: 7px; height: 7px; flex: 0 0 7px;
@@ -169,6 +176,7 @@
           <option value="dark">深色护眼</option>
           <option value="medical">医疗青绿</option>
           <option value="fresh">清爽工作台</option>
+          <option value="editorial">报刊编辑式</option>
         </select>
       </div>
       <!-- 底部信息行：左侧数据/档案/版本，右侧公众号二维码（2026-10-24 大杨要求）。
@@ -189,6 +197,12 @@
   </aside>
 
   <main class="main">
+    {# 报刊编辑式专属刊头：只在 editorial 主题下由 editorial.css 显示，四套原主题这段不占位 #}
+    <div class="ed-masthead no-print">
+      <span class="ed-mast-name">任务督办</span>
+      <span class="ed-mast-meta" id="edIssue"></span>
+      <span class="ed-mast-date" id="edDate"></span>
+    </div>
     {# 业务模块授权（2026-12-05）：被拦下时回首页提示；普通账号没绑人员时一次性说明 #}
     {% if request.query_params.get('denied') %}
     <div class="incoming-bar no-print" style="border-color:var(--warning);color:var(--text-1);">
@@ -208,7 +222,7 @@
     {% if can_use(request, 'docs') %}
     {% set incoming = pending_issued(request.state.user) %}
     {% if incoming.count %}
-    <a class="incoming-bar no-print" href="/docs/new"
+    <a class="incoming-bar is-pending no-print" href="/docs/new"
        title="点击去「新增事件」，从待接收发文带入生成事件">
       <span class="incoming-dot"></span>
       <span>有 <b>{{ incoming.count }}</b> 份发文待接收</span>
@@ -223,6 +237,17 @@
 {% block scripts %}{% endblock %}
 <script>
 (function () {
+  // 报刊编辑式刊头：填当天日期与期号（只在 editorial 下可见，其余主题这段 DOM 隐藏）
+  var d = new Date();
+  var edDate = document.getElementById('edDate');
+  if (edDate) edDate.textContent = d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+  var edIssue = document.getElementById('edIssue');
+  if (edIssue) {
+    var start = new Date(d.getFullYear(), 0, 1);
+    var week = Math.ceil(((d - start) / 86400000 + start.getDay() + 1) / 7);
+    edIssue.textContent = String(week).padStart(2, '0');
+  }
+
   var sel = document.getElementById('themePicker');
   if (!sel) return;
   var cur = document.documentElement.getAttribute('data-theme') || 'default';

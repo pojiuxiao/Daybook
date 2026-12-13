@@ -52,7 +52,8 @@ tests/review/_*shots/
 tests/review/_flow_out/
 tests/review/wb_login_*/
 tests/review/_restore_report.txt
-tests/review/_gen_*_shot.py
+# tests/review 下所有下划线开头的文件都是临时产物（截图/复现/检查脚本），不入库
+tests/review/_*
 reset_admin_pw.py
 _checkuser_tmp.py
 tmp_fix_rw0003.py

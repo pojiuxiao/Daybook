@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import date
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, StreamingResponse
@@ -15,6 +16,7 @@ from app.auth import require_module
 from app.database import get_db
 from app.models import Department, IncomingDoc, Task, TaskDef, User
 from app.qparams import qint
+from app.services import doc_service as docsvc
 from app.services import task_service as svc
 from app.templating import templates
 
@@ -33,16 +35,18 @@ def print_center(
     view: str = "all",
     doc_id: str = "",
     def_id: str = "",
+    topic: str = "",
     depts: str = "",
     owners: str = "",
 ):
     """打印中心主页：先查、先看、再打印。
 
-    三种查询模式：
+    四种查询模式：
     - all：年度台账（沿用年度/科室/状态/关键字/视图筛选）
     - event：按事件（事件单位+文号+标题），列出该事件拆出的全部任务
     - def：按周期任务定义，列出该定义生成的所有期次实例
-    三种模式都复用 query_tasks，普通用户仍只看到本科室相关任务。
+    - topic：按专题（2026-12-09），一条工作线上的全部事件及其任务，可打成一本专题册
+    各种模式都复用 query_tasks，普通用户仍只看到本科室相关任务。
     表格内任务名称可点进详情，行内「详情 / 打印」分别进任务详情与单任务打印稿。
     """
     user = request.state.user
@@ -76,6 +80,17 @@ def print_center(
             if defn:
                 tasks = svc.query_tasks(db, def_id=selected_def, view="all", include_archived=True, viewer_dept=viewer_dept, viewer_user=user)
                 scope = "周期任务：" + defn.name
+    elif mode == "topic":
+        # 按专题（2026-12-09）：一条工作线上的事件及其任务。
+        # 未选专题时保持 topic 模式，让页面渲染专题下拉，而不是落回年度台账。
+        if topic:
+            bundle = docsvc.topic_bundle(db, topic, user)
+            # 摊平成一张任务表：事件本身在「打印专题册」里出，中心页只做核对
+            tasks = [t for d in bundle["docs"] for t in d.print_tasks]
+            scope = (
+                f"专题：{bundle['topic']}　·　{bundle['doc_count']} 个事件 / "
+                f"{bundle['task_count']} 项任务（在办 {bundle['open_count']}）"
+            )
     elif mode == "summary":
         # 按责任科室 / 责任人汇总：沿用年度台账筛选与可见性规则，再在 Python 层分组
         y = qint(year) or date.today().year
@@ -103,6 +118,9 @@ def print_center(
             "view": view,
             "doc_id": selected_doc or "",
             "def_id": selected_def or "",
+            "topic": topic,
+            # 专题下拉：名称 + 事件数（按当前用户可见事件统计，与点进去的条数同口径）
+            "topic_list": docsvc.topic_overview(db, user) if mode == "topic" else [],
             "docs": docs,
             "defs": defs,
             "tasks": tasks,
@@ -245,7 +263,9 @@ def _summarize(tasks: list[Task]) -> dict:
         "total": len(tasks),
         "items": [(label, c.get(key, 0)) for key, label in
                   [("done", "已办结"), ("doing", "进行中"), ("reviewing", "待审核"),
-                   ("rectifying", "整改中"), ("not_started", "未开始"), ("archived", "已归档")]],
+                   ("rectifying", "整改中"), ("shelved", "暂搁置"),
+                   ("rect_denied", "无需整改"), ("not_started", "未开始"),
+                   ("archived", "已归档")]],
         "overdue": sum(1 for t in tasks if t.is_overdue),
     }
 
@@ -253,7 +273,8 @@ def _summarize(tasks: list[Task]) -> dict:
 # 汇总表列定义：状态顺序固定，便于统计表/明细/导出三处口径一致
 SUMMARY_STATUS = [
     ("done", "已办结"), ("doing", "进行中"), ("reviewing", "待审核"),
-    ("rectifying", "整改中"), ("not_started", "未开始"), ("rejected", "已退回"),
+    ("rectifying", "整改中"), ("shelved", "暂搁置"), ("rect_denied", "无需整改"),
+    ("not_started", "未开始"), ("rejected", "已退回"),
     ("archived", "已归档"),
 ]
 
@@ -409,6 +430,39 @@ def print_doc(request: Request, doc_id: int, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/print/topic")
+def print_topic(
+    request: Request,
+    db: Session = Depends(get_db),
+    topic: str = "",
+):
+    """专题册打印页（2026-12-09）。
+
+    一个专题下的事件 + 各自拆出的任务，装订成一份：封面（专题名 + 统计）、
+    然后每个事件一节（基本信息 + 任务表），事件之间分页，便于逐份签字归档。
+    纵向 A4，与「事件登记表」同一套纸面规范。
+    """
+    topic = (topic or "").strip()
+    if not topic:
+        return RedirectResponse("/print/center?mode=topic", status_code=303)
+
+    user = request.state.user or {}
+    bundle = docsvc.topic_bundle(db, topic, user)
+    printer = (user.get("display_name") or user.get("staff_name") or user.get("username") or "")
+
+    return templates.TemplateResponse(
+        request,
+        "print/topic.html",
+        {
+            "bundle": bundle,
+            "topic": bundle["topic"],
+            "printed_at": date.today(),
+            "printer_name": printer,
+            "back_url": "/print/center?mode=topic&topic=" + quote(topic),
+        },
+    )
+
+
 @router.get("/export/tasks.xlsx")
 def export_tasks(
     db: Session = Depends(get_db),
@@ -519,9 +573,10 @@ def export_summary(
     # ---------- Sheet1：统计表（科室行 + 其下责任人行） ----------
     ws = wb.active
     ws.title = "汇总统计"
+    # 列顺序必须与 SUMMARY_STATUS 完全一致（stat_values 按 SUMMARY_STATUS 逐列取值）
     stat_headers = ["责任科室", "责任人", "合计", "已办结", "进行中", "待审核",
-                    "整改中", "未开始", "已退回", "已归档", "逾期"]
-    stat_widths = [16, 12, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+                    "整改中", "暂搁置", "无需整改", "未开始", "已退回", "已归档", "逾期"]
+    stat_widths = [16, 12, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
 
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(stat_headers))
     c = ws.cell(row=1, column=1, value=f"{y} 年度任务汇总表（按责任科室 / 责任人）")

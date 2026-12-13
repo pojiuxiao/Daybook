@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>专题册 · {{ topic }}</title>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
+  <style>
+    /* 专题册：纵向 A4，与「事件登记表」同一套纸面规范 */
+    @page { size: A4 portrait; margin: 16mm 16mm 16mm; }
+    .rpt-page, .rpt-toolbar { width: 780px; }
+    .rpt-page { padding: 32px 38px 28px; }
+    /* 屏幕上多页叠放，页与页之间留点缝；打印靠 page-break 分页 */
+    .rpt-page + .rpt-page { margin-top: 18px; }
+    @media print { .rpt-page + .rpt-page { margin-top: 0; } }
+
+    .topic-cover { text-align: center; padding-top: 54px; }
+    .topic-cover .kicker { font-size: 12px; letter-spacing: 4px; color: var(--rpt-ink-3); }
+    .topic-cover h1 { font-size: 26px; margin: 12px 0 8px; letter-spacing: 1px; }
+    .topic-cover .sub { font-size: 12.5px; color: var(--rpt-ink-2); }
+    .topic-cover .rpt-rule { margin: 18px auto 16px; }
+
+    .topic-doc { page-break-before: always; }
+    .doc-hd { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .doc-hd .no {
+      font-size: 12px; font-weight: 700; color: #fff; background: var(--rpt-accent);
+      border-radius: 3px; padding: 1px 7px; line-height: 1.5;
+    }
+    .doc-hd h2 { font-size: 15px; margin: 0; line-height: 1.45; }
+    .doc-hd .doc-sub { font-size: 11.5px; color: var(--rpt-ink-3); width: 100%; }
+    .rpt-tbl th.fld { background: var(--rpt-head-bg); text-align: left; font-weight: 600; width: 84px; white-space: nowrap; }
+    .sec-body { font-size: 12.5px; line-height: 1.9; white-space: pre-wrap; padding: 2px; }
+    .doc-sign {
+      display: flex; gap: 26px; flex-wrap: wrap;
+      margin-top: 16px; padding-top: 10px;
+      border-top: 0.5pt dashed var(--rpt-line-2);
+      font-size: 11.5px; color: var(--rpt-ink-2);
+    }
+    .empty-note {
+      border: 0.5pt dashed var(--rpt-line); border-radius: 4px;
+      padding: 22px; text-align: center; font-size: 12.5px; color: var(--rpt-ink-3);
+    }
+  </style>
+</head>
+<body class="rpt-body">
+
+<div class="rpt-toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="{{ back_url }}">返回打印中心</a>
+  <span class="rpt-tip">打印时请选择「纵向 / A4」，并关闭浏览器页眉页脚；每个事件另起一页</span>
+</div>
+
+{# ---------------- 封面 + 目录：单独一页 ---------------- #}
+<div class="rpt-page">
+  <div class="topic-cover">
+    <div class="kicker">专 题 汇 编</div>
+    <h1>{{ topic }}</h1>
+    <div class="sub">
+      共 {{ bundle.doc_count }} 个事件 · {{ bundle.task_count }} 项任务
+      （在办 {{ bundle.open_count }} · 已办结/归档 {{ bundle.done_count }}）
+    </div>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      <span class="rpt-meta-item">收文起止　<b>{{ bundle.docs[0].received_date | d if bundle.docs else '—' }}{% if bundle.docs | length > 1 %} ~ {{ bundle.docs[-1].received_date | d }}{% endif %}</b></span>
+      <span class="rpt-meta-item">打印日期　<b>{{ printed_at | d }}</b></span>
+      <span class="rpt-meta-item">打印人　<b>{{ printer_name or '—' }}</b></span>
+    </div>
+  </div>
+
+  {% if bundle.docs %}
+  <div class="rpt-sec">目录</div>
+  <table class="rpt-tbl">
+    <colgroup>
+      <col style="width:40px"><col style="width:124px"><col><col style="width:86px"><col style="width:52px">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>序号</th><th>文号</th><th>事件标题</th><th>收文日期</th><th>任务</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in bundle.docs %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="c">{{ d.doc_no or '—' }}</td>
+        <td class="l">{{ d.title }}</td>
+        <td class="c">{{ d.received_date | d }}</td>
+        <td class="c">{{ d.print_tasks | length }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-note" style="margin-top:24px;">该专题下没有事件——可能还没登记，或者都不在您的可见范围内。</div>
+  {% endif %}
+</div>
+
+{# ---------------- 每个事件一节，各自起一页 ---------------- #}
+{% for d in bundle.docs %}
+<div class="rpt-page topic-doc">
+  <div class="doc-hd">
+    <span class="no">{{ loop.index }}</span>
+    <h2>{{ d.title }}</h2>
+    <span class="doc-sub">
+      {{ d.doc_no or '无文号' }}　·　{{ d.source_org or '事件单位未填' }}　·　收文 {{ d.received_date | d }}
+    </span>
+  </div>
+
+  <table class="rpt-tbl">
+    <colgroup>
+      <col style="width:84px"><col style="width:auto"><col style="width:84px"><col style="width:auto">
+    </colgroup>
+    <tbody>
+      <tr>
+        <th class="fld">要求时限</th><td class="l">{{ d.deadline | d }}</td>
+        <th class="fld">密级</th><td class="l">{{ d.secrecy or '—' }}</td>
+      </tr>
+      <tr>
+        <th class="fld">紧急程度</th><td class="l">{{ d.urgency or '—' }}</td>
+        <th class="fld">重要程度</th><td class="l">{{ d.importance or '一般' }}</td>
+      </tr>
+      <tr>
+        <th class="fld">督办层级</th><td class="l">{{ d.supervisor or '—' }}</td>
+        <th class="fld">已拆任务</th><td class="l">{{ d.print_tasks | length }} 项</td>
+      </tr>
+      {% if d.remark %}
+      <tr><th class="fld">备注</th><td colspan="3" class="l">{{ d.remark }}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+
+  {% if d.summary %}
+  <div class="rpt-sec">事件要求摘要</div>
+  <div class="sec-body">{{ d.summary }}</div>
+  {% endif %}
+
+  <div class="rpt-sec">任务清单 <span class="rpt-sec-note">共 {{ d.print_tasks | length }} 项</span></div>
+  {% if d.print_tasks %}
+  <table class="rpt-tbl">
+    <colgroup>
+      <col style="width:36px"><col style="width:112px"><col><col style="width:78px">
+      <col style="width:60px"><col style="width:78px"><col style="width:58px">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>序号</th><th>任务编号</th><th>任务名称</th><th>责任科室</th>
+        <th>责任人</th><th>完成时限</th><th>状态</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in d.print_tasks %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="c nowrap">{{ t.code }}</td>
+        <td class="l">{{ t.title }}</td>
+        <td class="c">{{ t.dept or '—' }}</td>
+        <td class="c">{{ t.owner or '—' }}</td>
+        <td class="c">{{ t.due_date | d if t.due_date else '常态化' }}</td>
+        <td class="c">{{ t.status_label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-note">该事件尚未拆解任务。</div>
+  {% endif %}
+
+  <div class="doc-sign">
+    <span>承办人：＿＿＿＿＿＿</span>
+    <span>科室负责人：＿＿＿＿＿＿</span>
+    <span>日期：＿＿＿＿年＿＿月＿＿日</span>
+  </div>
+</div>
+{% endfor %}
+
+</body>
+</html>

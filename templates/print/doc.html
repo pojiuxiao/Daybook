@@ -55,6 +55,7 @@
         <th class="fld">重要程度</th><td class="l">{{ doc.importance or '一般' }}</td>
         <th class="fld">督办层级</th><td class="l">{{ doc.supervisor or '—' }}</td>
       </tr>
+      <tr><th class="fld">专题</th><td colspan="3" class="l">{{ doc.topic or '—' }}</td></tr>
       <tr>
         <th class="fld">登记人</th><td class="l">{{ creator_name or '—' }}</td>
         <th class="fld">已拆任务</th><td class="l">{{ tasks | length }} 项</td>

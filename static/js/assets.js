@@ -42,6 +42,29 @@
     var LIMIT = cfg.limit || 0;
     var foot = cfg.foot ? $(cfg.foot) : null;
     var more = cfg.more ? $(cfg.more) : null;
+    var exportLink = cfg.exportLink ? $(cfg.exportLink) : null;
+    var printLink = cfg.printLink ? $(cfg.printLink) : null;
+
+    /* 导出 / 打印要跟列表所见一致：把搜索词和状态筛选同步到链接。
+       质保是列表页专用筛选，服务端导出/打印同样支持 warranty=1。 */
+    function syncDataLinks() {
+      var params = [];
+      if (state.query) params.push('kw=' + encodeURIComponent(state.query));
+      if (state.filter === 'warranty') params.push('warranty=1');
+      else if (state.filter !== 'all' && state.filter !== 'stale') {
+        params.push('status=' + encodeURIComponent(state.filter));
+      }
+      var qs = params.length ? '?' + params.join('&') : '';
+      if (exportLink) exportLink.href = '/assets/export.xlsx' + qs;
+      if (printLink) {
+        var pparams = params.slice();
+        if (cfg.scope === 'flows') {
+          pparams = pparams.filter(function (p) { return p.indexOf('warranty=') !== 0; });
+          pparams.push('scope=flows');
+        }
+        printLink.href = '/assets/print' + (pparams.length ? '?' + pparams.join('&') : '');
+      }
+    }
 
     function matchFilter(tr) {
       var f = state.filter;
@@ -72,6 +95,7 @@
       }
       var emptyLine = $('.list-empty', tbody);
       if (emptyLine) emptyLine.style.display = matched ? 'none' : '';
+      syncDataLinks();
     }
 
     chips.forEach(function (chip) {
@@ -109,9 +133,13 @@
 
   initList({
     rows: '#assetRows', chips: '#assetChips', search: '#assetSearch',
-    foot: '#assetFootMeta', more: '#assetExpand', limit: 8
+    foot: '#assetFootMeta', more: '#assetExpand', limit: 8,
+    exportLink: '#assetExport', printLink: '#assetPrint', scope: 'assets'
   });
-  initList({ rows: '#flowRows', chips: '#flowChips', search: '#flowSearch' });
+  initList({
+    rows: '#flowRows', chips: '#flowChips', search: '#flowSearch',
+    printLink: '#assetPrint', scope: 'flows'
+  });
   initList({ rows: '#repairRows', chips: '#repairChips', search: '#repairSearch' });
   initList({ rows: '#scrapRows', chips: '#scrapChips', search: '#scrapSearch' });
 

@@ -1,0 +1,325 @@
+/* ============================================================================
+   报刊编辑式主题（editorial）—— 第五套皮肤，2026-12-12
+   ----------------------------------------------------------------------------
+   设计意图：跳出「白卡片 + 圆角 + 柔和阴影 + 蓝绿点缀」的后台模板套路，
+   改用报纸/公文的排版语言：衬线标题、编号章节、细线分隔、等宽数字、
+   不对称分栏、朱砂印章色点缀。让人一眼看不出是同一套模板换皮。
+
+   铁律：
+   1. 全部选择器限定 :root[data-theme="editorial"]，四套原主题零影响；
+   2. 只做视觉，不改任何功能、字段、路由、DOM 依赖；
+   3. 中文正文仍用无衬线（长文可读），衬线只用于标题/刊头/数字；
+   4. 打印保护：去装饰、保可读。
+   ============================================================================ */
+
+:root[data-theme="editorial"] {
+  --bg: #F4F1E8;          /* 报纸米黄底 */
+  --surface: #FCFAF5;     /* 纸面 */
+  --surface-2: #EFEBDF;
+  --border: #CFC8B8;
+  --border-2: #B3AA96;
+  --text: #1F1D19;        /* 墨黑 */
+  --text-2: #4C483E;
+  --text-3: #837D6E;
+  --info: #9E2F25;        /* 朱砂（印章红）为主色 */
+  --info-bg: #F7EAE6;  --info-line: #D9A99E;
+  --success: #3E5B3A;  --success-bg: #E8EFE4; --success-line: #9DB994;
+  --warning: #8A5E12;  --warning-bg: #F6EEDB; --warning-line: #CDB273;
+  --danger: #A32D22;   --danger-bg: #F8E7E3; --danger-line: #DB9E94;
+  --teal: #3E5B3A;     --teal-bg: #E8EFE4; --teal-line: #9DB994;
+  --radius: 0px;          /* 报纸：直角 */
+  --radius-lg: 2px;
+  --ed-serif: "Songti SC", "STSong", "SimSun", "Source Han Serif SC", Georgia, serif;
+  --ed-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+
+/* ---------------------------------------------------------------- 刊头 */
+/* 只在编辑式下显示，靠 display 切换，其它主题这段 DOM 不占位。 */
+.ed-masthead { display: none; }
+:root[data-theme="editorial"] .ed-masthead {
+  display: flex; align-items: baseline; gap: 14px;
+  margin: -2px 0 16px; padding: 0 0 8px;
+  border-bottom: 3px double var(--border-2);
+}
+.ed-mast-name {
+  font-family: var(--ed-serif); font-size: 22px; font-weight: 700;
+  letter-spacing: .32em; color: var(--text);
+}
+.ed-mast-name::before {
+  content: "◆ "; font-family: var(--ed-mono);
+  font-size: 13px; color: var(--info); letter-spacing: 0; vertical-align: 3px;
+}
+.ed-mast-meta {
+  font-family: var(--ed-mono); font-size: 11px; color: var(--text-3);
+  letter-spacing: .06em;
+}
+.ed-mast-meta::before { content: "第 "; }
+.ed-mast-meta::after  { content: " 期"; }
+.ed-mast-date { margin-left: auto; font-family: var(--ed-mono); font-size: 11px; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- 侧栏 */
+:root[data-theme="editorial"] .sidebar {
+  background: #EDE8DC; border-right: 1px solid var(--border-2);
+}
+:root[data-theme="editorial"] .brand {
+  font-family: var(--ed-serif); font-size: 19px; font-weight: 700;
+  letter-spacing: .12em; padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-2);
+}
+:root[data-theme="editorial"] .brand small {
+  font-family: var(--ed-mono); font-size: 10px; letter-spacing: .12em;
+}
+:root[data-theme="editorial"] .nav a {
+  border-radius: 0; font-size: 12.5px; padding: 7px 12px;
+  border-left: 3px solid transparent;
+}
+:root[data-theme="editorial"] .nav a:hover { background: #E4DECE; }
+:root[data-theme="editorial"] .nav a.active {
+  background: transparent; color: var(--info); font-weight: 700;
+  border-left-color: var(--info); border-radius: 0;
+}
+:root[data-theme="editorial"] .nav .badge-count { font-family: var(--ed-mono); }
+:root[data-theme="editorial"] .nav-title {
+  font-family: var(--ed-serif); font-size: 11px; letter-spacing: .2em;
+  border-bottom: 1px solid var(--border); padding-bottom: 4px;
+}
+:root[data-theme="editorial"] .sidebar-foot { font-family: var(--ed-mono); border-top: 2px solid var(--border-2); }
+
+/* ---------------------------------------------------------------- 页头 */
+:root[data-theme="editorial"] .page-head {
+  border-bottom: 2px solid var(--text); padding-bottom: 10px; margin-bottom: 18px;
+}
+:root[data-theme="editorial"] .page-head h1 {
+  font-family: var(--ed-serif); font-size: 27px; font-weight: 700;
+  letter-spacing: .1em; line-height: 1.3;
+}
+:root[data-theme="editorial"] .page-head h1::before {
+  content: "§ "; font-family: var(--ed-mono); font-size: 17px;
+  color: var(--info); letter-spacing: 0; vertical-align: 2px;
+}
+:root[data-theme="editorial"] .page-head .sub { font-family: var(--ed-mono); font-size: 11px; letter-spacing: .03em; }
+:root[data-theme="editorial"] .btn,
+:root[data-theme="editorial"] .logout-link { border-radius: 0; font-size: 12px; }
+:root[data-theme="editorial"] .btn.primary { background: var(--info); border-color: var(--info); }
+
+/* ---------------------------------------------------------------- 统计条 */
+/* 六张卡改成一条「数据栏」：竖线分隔、等宽大号数字，去圆角去阴影。 */
+:root[data-theme="editorial"] .metrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0;
+  border-top: 2px solid var(--text); border-bottom: 1px solid var(--border-2);
+  background: var(--surface);
+}
+:root[data-theme="editorial"] .metric {
+  border: 0; border-right: 1px solid var(--border); border-radius: 0;
+  box-shadow: none; padding: 12px 14px; background: transparent;
+}
+:root[data-theme="editorial"] .metric:last-child { border-right: 0; }
+:root[data-theme="editorial"] .metric .label {
+  font-family: var(--ed-serif); font-size: 11.5px; letter-spacing: .08em; color: var(--text-2);
+}
+:root[data-theme="editorial"] .metric .value {
+  font-family: var(--ed-mono); font-size: 30px; font-weight: 700;
+  letter-spacing: -.02em; margin-top: 2px;
+}
+/* 数字一律墨色，靠前缀小竖线区分语义，避免花花绿绿 */
+:root[data-theme="editorial"] .metric .value.info,
+:root[data-theme="editorial"] .metric .value.warning,
+:root[data-theme="editorial"] .metric .value.success,
+:root[data-theme="editorial"] .metric .value.danger { color: var(--text); }
+:root[data-theme="editorial"] .metric .value.warning::before,
+:root[data-theme="editorial"] .metric .value.danger::before {
+  content: ""; display: inline-block; width: 4px; height: 20px;
+  background: var(--warning); margin-right: 6px; vertical-align: -3px;
+}
+:root[data-theme="editorial"] .metric .value.danger::before { background: var(--danger); }
+
+/* ---------------------------------------------------------------- 卡片 */
+/* 去圆角去阴影，改成细线框 + 编号章节标题。 */
+:root[data-theme="editorial"] .card,
+:root[data-theme="editorial"] .table-wrap,
+:root[data-theme="editorial"] .def-card {
+  border-radius: 0; box-shadow: none;
+  border: 1px solid var(--border-2); background: var(--surface);
+}
+:root[data-theme="editorial"] .main { counter-reset: edsec; }
+:root[data-theme="editorial"] .card-head {
+  border-bottom: 1px solid var(--border-2); padding-bottom: 8px; margin-bottom: 12px;
+}
+:root[data-theme="editorial"] .card-head h2 {
+  font-family: var(--ed-serif); font-size: 16px; font-weight: 700; letter-spacing: .1em;
+}
+:root[data-theme="editorial"] .card-head h2::before {
+  counter-increment: edsec;
+  content: counter(edsec, decimal-leading-zero) " — ";
+  font-family: var(--ed-mono); font-size: 12px; color: var(--info); letter-spacing: 0;
+}
+
+/* ---------------------------------------------------------------- 表格 */
+/* 三线表：留上下粗线 + 表头分隔线，去斑马纹与悬浮底色。 */
+:root[data-theme="editorial"] table.grid { border-collapse: collapse; }
+:root[data-theme="editorial"] table.grid thead th {
+  border-top: 2px solid var(--text); border-bottom: 1px solid var(--text);
+  background: transparent; font-family: var(--ed-serif); font-size: 12px;
+  font-weight: 700; letter-spacing: .08em; color: var(--text);
+}
+:root[data-theme="editorial"] table.grid tbody td { border-bottom: 1px solid var(--border); }
+:root[data-theme="editorial"] table.grid tbody tr:hover { background: #F6F2E8; }
+:root[data-theme="editorial"] table.grid td.num,
+:root[data-theme="editorial"] table.grid td.nowrap { font-family: var(--ed-mono); font-size: 11.5px; }
+:root[data-theme="editorial"] table.grid td.title-cell a { font-family: var(--ed-serif); font-weight: 700; }
+
+/* ---------------------------------------------------------------- 标签 */
+:root[data-theme="editorial"] .tag {
+  border-radius: 0; font-family: var(--ed-mono); font-size: 10.5px;
+  border: 1px solid var(--border-2); letter-spacing: .02em;
+}
+
+/* ---------------------------------------------------------------- 关注区 */
+:root[data-theme="editorial"] .focus {
+  border: 0; border-top: 3px solid var(--text); border-radius: 0; background: transparent;
+  padding: 12px 0;
+}
+:root[data-theme="editorial"] .focus-title {
+  font-family: var(--ed-serif); font-size: 15px; font-weight: 700; letter-spacing: .14em;
+}
+:root[data-theme="editorial"] .focus-scope,
+:root[data-theme="editorial"] .focus-note { font-family: var(--ed-mono); }
+:root[data-theme="editorial"] .focus-card {
+  border-radius: 0; border: 1px solid var(--border-2); border-top: 2px solid var(--text);
+  box-shadow: none; background: var(--surface);
+}
+:root[data-theme="editorial"] .focus-card .value { font-family: var(--ed-mono); font-size: 24px; font-weight: 700; }
+:root[data-theme="editorial"] .focus-mine a { font-family: var(--ed-serif); font-weight: 700; }
+
+/* ---------------------------------------------------------------- 筛选栏 */
+:root[data-theme="editorial"] .filter-bar {
+  border-top: 1px solid var(--border-2); border-bottom: 1px solid var(--border-2);
+  background: var(--surface); border-radius: 0; padding: 10px 0;
+}
+:root[data-theme="editorial"] .filter-bar input[type=text],
+:root[data-theme="editorial"] .filter-bar select { border-radius: 0; font-family: var(--ed-mono); font-size: 11.5px; }
+
+/* ---------------------------------------------------------------- 提示条 */
+/* 顶部待接收浮层在编辑式下换成「编者按」语气；
+   并下移到刊头下方，避免 fixed 悬浮条压住刊头文字。 */
+:root[data-theme="editorial"] .incoming-bar.is-pending {
+  border-radius: 0; font-family: var(--ed-mono);
+  border-left: 4px solid var(--info);
+  top: 52px;
+}
+
+/* ---------------------------------------------------------------- 打印保护 */
+@media print {
+  :root[data-theme="editorial"] {
+    --bg:#ffffff; --surface:#ffffff; --surface-2:#f3f3f3;
+    --border:#cccccc; --border-2:#aaaaaa;
+    --text:#000000; --text-2:#222222; --text-3:#555555;
+    --info:#222222; --danger:#222222; --warning:#222222; --success:#222222;
+  }
+  :root[data-theme="editorial"] .ed-masthead { display: none !important; }
+  :root[data-theme="editorial"] .metric,
+  :root[data-theme="editorial"] .card,
+  :root[data-theme="editorial"] .table-wrap { background: #ffffff !important; box-shadow: none !important; }
+  :root[data-theme="editorial"] .metric .value { color: #000000 !important; }
+  :root[data-theme="editorial"] .metric .value.warning::before,
+  :root[data-theme="editorial"] .metric .value.danger::before { display: none; }
+}
+
+/* ============================================================================
+   全站铺开补遗（2026-12-12）：三页样板 → 全站
+   ----------------------------------------------------------------------------
+   样板页用的是 app.css 的通用类，变量覆盖即可生效。但有两个模块自带样式层，
+   绕过了主题变量，需要单独归零：
+   A) 资产模块 .asset-app —— assets.css 里写死了 9/14px 圆角和投影；
+   B) 打印中心 .rpt-*     —— print.css 里写死了圆角和蓝色投影（网页预览态）。
+   原则：只改圆角/阴影/字体/渐变这类「皮肤」，不碰尺寸、布局、颜色语义、DOM。
+   ============================================================================ */
+
+/* ------------------------------------------------ A) 资产模块 */
+/* 去掉 assets.css 的卡片圆角与投影，改成报纸式的直角细线框。 */
+:root[data-theme="editorial"] .asset-app .kpi-panel,
+:root[data-theme="editorial"] .asset-app .panel,
+:root[data-theme="editorial"] .asset-app .table-wrap,
+:root[data-theme="editorial"] .asset-app .modal-card,
+:root[data-theme="editorial"] .asset-app .drawer,
+:root[data-theme="editorial"] .asset-app .field input,
+:root[data-theme="editorial"] .asset-app .field select,
+:root[data-theme="editorial"] .asset-app .field textarea,
+:root[data-theme="editorial"] .asset-app .quick-btn,
+:root[data-theme="editorial"] .asset-app .btn,
+:root[data-theme="editorial"] .asset-app .chip,
+:root[data-theme="editorial"] .asset-app .view-switch,
+:root[data-theme="editorial"] .asset-app .view-switch .nav-btn,
+:root[data-theme="editorial"] .asset-app .cat,
+:root[data-theme="editorial"] .asset-app .status,
+:root[data-theme="editorial"] .asset-app .type,
+:root[data-theme="editorial"] .asset-app .mini-btn,
+:root[data-theme="editorial"] .asset-app .row-action,
+:root[data-theme="editorial"] .asset-app .search input,
+:root[data-theme="editorial"] .asset-app .flash,
+:root[data-theme="editorial"] .asset-app .panel-idx {
+  border-radius: 0;
+  box-shadow: none;
+}
+/* 资产总览那层纸面渐变在报纸底上显脏，铺平成纯纸色。 */
+:root[data-theme="editorial"] .asset-app {
+  background: var(--bg);
+}
+/* 资产页的表头行也走三线表语言（它自带表头底色，需显式透明）。 */
+:root[data-theme="editorial"] .asset-app thead th {
+  font-family: var(--ed-serif); letter-spacing: .06em;
+}
+/* 资产模块的章节编号与 card-head 一样走 edsec 计数；
+   它的面板头不是 .card-head，用 .panel-head 单独编号。 */
+:root[data-theme="editorial"] .asset-app { counter-reset: edsec 0; }
+:root[data-theme="editorial"] .asset-app .panel-head h2,
+:root[data-theme="editorial"] .asset-app .panel-head h3 {
+  font-family: var(--ed-serif); font-size: 15px; font-weight: 700; letter-spacing: .08em;
+}
+:root[data-theme="editorial"] .asset-app .kpi-value,
+:root[data-theme="editorial"] .asset-app .metric strong {
+  font-family: var(--ed-mono);
+}
+
+/* ------------------------------------------------ B) 打印中心（网页预览态） */
+/* print.css 的工具条与纸张在编辑式下去掉蓝色投影和圆角，打印时仍由 @media print 接管。 */
+:root[data-theme="editorial"] .rpt-page,
+:root[data-theme="editorial"] .rpt-toolbar,
+:root[data-theme="editorial"] .rpt-chip {
+  border-radius: 0; box-shadow: none;
+}
+
+/* ------------------------------------------------ C) 通用控件补漏 */
+/* 顶部待接收条在所有页都常驻，编辑式下统一收直角，避免圆角胶囊漏网。 */
+:root[data-theme="editorial"] .incoming-bar {
+  border-radius: 0;
+}
+/* 各类弹窗/抽屉的输入框在四套主题里带圆角，编辑式统一归零。 */
+:root[data-theme="editorial"] dialog,
+:root[data-theme="editorial"] .shuttle-filter,
+:root[data-theme="editorial"] .shuttle-list,
+:root[data-theme="editorial"] .split-row .deliv-box,
+:root[data-theme="editorial"] .att-item,
+:root[data-theme="editorial"] .evidence-side {
+  border-radius: 0;
+}
+/* 焦点环从蓝色改成朱砂，避免蓝色残留刺眼。 */
+:root[data-theme="editorial"] input:focus,
+:root[data-theme="editorial"] select:focus,
+:root[data-theme="editorial"] textarea:focus {
+  box-shadow: 0 0 0 3px rgba(158, 47, 37, .12);
+}
+/* 催办红角标：保留红色语义，去投影、收直角。 */
+:root[data-theme="editorial"] .title-cell .urge-badge {
+  border-radius: 0; box-shadow: none; font-family: var(--ed-mono);
+}
+/* 后台顶部 tab 里的「返回后台」等次级按钮保持描边直角，primary 已由上面覆盖为朱砂。 */
+:root[data-theme="editorial"] .btn-row .btn.small {
+  border-radius: 0;
+}
+/* 打印保护补：资产模块与报告页在打印时也强制白底直角。 */
+@media print {
+  :root[data-theme="editorial"] .asset-app,
+  :root[data-theme="editorial"] .asset-app .kpi-panel,
+  :root[data-theme="editorial"] .asset-app .panel { background: #ffffff !important; }
+}

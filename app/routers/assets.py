@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -862,7 +863,37 @@ def asset_file_download(
     return FileResponse(p, media_type=media, filename=rec.name)
 
 
-# ---------------------------------------------------------------- 导入 / 导出 / 模板
+# ---------------------------------------------------------------- 导入 / 导出 / 打印 / 模板
+
+
+def _filtered_assets(
+    request: Request, db: Session, *, kw: str = "", category: str = "",
+    dept: str = "", status: str = "", warranty: str = "",
+):
+    """导出与打印共用的筛选口径：可见性 → 关键字 → 分类/科室/状态 → 质保。
+
+    资产的筛选是列表页 JS 在浏览器里做的，导出/打印另走服务端；两处口径必须一致，
+    否则会出现「页面 12 条、打出来 18 条」。质保筛选与列表页同义：60 天内到期 + 已过期。
+    """
+    q = svc.visible_query(db, request.state.user)
+    if kw:
+        like = f"%{kw.strip()}%"
+        q = q.filter(or_(
+            Asset.code.like(like), Asset.name.like(like),
+            Asset.custodian.like(like), Asset.sn.like(like),
+        ))
+    if category:
+        q = q.filter(Asset.category == category)
+    if dept:
+        q = q.filter(Asset.dept == dept)
+    if status in ASSET_STATUS_LABELS:
+        q = q.filter(Asset.status == status)
+    if warranty == "1":
+        q = q.filter(
+            Asset.warranty_until.isnot(None),
+            Asset.warranty_until <= date.today() + timedelta(days=60),
+        )
+    return q.order_by(Asset.code.desc())
 
 
 @router.get("/import")
@@ -933,25 +964,88 @@ async def asset_import_confirm(
 @router.get("/export.xlsx")
 def asset_export(
     request: Request, db: Session = Depends(get_db),
-    kw: str = "", category: str = "", dept: str = "", status: str = "",
+    kw: str = "", category: str = "", dept: str = "", status: str = "", warranty: str = "",
 ):
-    q = svc.visible_query(db, request.state.user)
-    if kw:
-        like = f"%{kw.strip()}%"
-        q = q.filter(or_(Asset.code.like(like), Asset.name.like(like), Asset.custodian.like(like)))
-    if category:
-        q = q.filter(Asset.category == category)
-    if dept:
-        q = q.filter(Asset.dept == dept)
-    if status in ASSET_STATUS_LABELS:
-        q = q.filter(Asset.status == status)
-    rows = q.order_by(Asset.code.desc()).all()
+    rows = _filtered_assets(
+        request, db, kw=kw, category=category, dept=dept, status=status, warranty=warranty,
+    ).all()
     data = svc.export_xlsx(rows)
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="assets.xlsx"'},
     )
+
+
+def _money(value) -> Decimal:
+    """购置金额在库里是字符串；脏值按 0 计，别让一张表毁掉整份报表。"""
+    try:
+        return Decimal(str(value or 0))
+    except (InvalidOperation, ValueError, TypeError):
+        return Decimal(0)
+
+
+@router.get("/print")
+def asset_print(
+    request: Request, db: Session = Depends(get_db),
+    kw: str = "", category: str = "", dept: str = "", status: str = "",
+    warranty: str = "", scope: str = "assets", direction: str = "",
+):
+    """资产报表打印：A4 横向，台账 / 出入库流水两档，筛选口径同导出。
+
+    不新增表、不改状态；数据走 visible_query / flow_rows 的既有可见性口径，
+    普通科室仍只看到本科室资产，不会因为在报表页打印就绕过权限。
+    """
+    user = request.state.user or {}
+    if scope == "flows":
+        rows = svc.flow_rows(db, user)
+        if kw:
+            needle = kw.strip().lower()
+            rows = [r for r in rows if needle in " ".join(str(r.get(k) or "") for k in (
+                "code", "asset_code", "asset_name", "party", "handler", "location"
+            )).lower()]
+        if direction in ("in", "out"):
+            rows = [r for r in rows if r["direction"] == direction]
+        assets: list[Asset] = []
+        flows = rows
+    else:
+        scope = "assets"
+        assets = _filtered_assets(
+            request, db, kw=kw, category=category, dept=dept, status=status, warranty=warranty,
+        ).all()
+        flows = []
+
+    by_status = [
+        (key, ASSET_STATUS_LABELS[key], sum(1 for a in assets if a.status == key))
+        for key in ASSET_STATUS_ORDER
+    ]
+    by_dept: dict[str, dict] = {}
+    for a in assets:
+        item = by_dept.setdefault(a.dept or "未归属", {"n": 0, "money": Decimal(0)})
+        item["n"] += 1
+        item["money"] += _money(a.purchase_price)
+    total_money = sum((_money(a.purchase_price) for a in assets), Decimal(0))
+
+    from app.models import Department
+
+    depts = [d.name for d in db.query(Department).order_by(Department.name).all() if d.name]
+    return templates.TemplateResponse(request, "assets/print.html", {
+        "scope": scope,
+        "assets": assets,
+        "flows": flows,
+        "filters": {
+            "kw": kw, "category": category, "dept": dept, "status": status,
+            "warranty": warranty, "direction": direction,
+        },
+        "statuses": by_status,
+        "status_kinds": sum(1 for _, _, n in by_status if n),
+        "by_dept": sorted(by_dept.items(), key=lambda kv: (-kv[1]["n"], kv[0])),
+        "total_money": f"{total_money:,.2f}",
+        "categories": _dict_categories(db),
+        "depts": depts,
+        "printed_at": date.today(),
+        "printed_by": svc.user_name(user),
+    })
 
 
 @router.get("/template.xlsx")

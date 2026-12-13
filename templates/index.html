@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>任务台账</h1>
-    <div class="sub">{{ filters.year }} 年度 · 共 {{ stats.total }} 条任务 · 数据实时统计</div>
+    <div class="sub">{{ filters.year }} 年度 · 数据实时统计</div>
   </div>
   <div class="btn-row">
     {% if can_use(request, 'print') %}
@@ -22,12 +22,12 @@
 <div class="flash success">本次打开自动生成了 {{ auto_created }} 条周期任务实例，请在台账中确认。</div>
 {% endif %}
 
-<div class="metrics">
+<div class="metrics metric-line">
   <a class="metric" href="/?year={{ filters.year }}&view={{ filters.view }}">
     <div class="label">总任务</div>
     <div class="value">{{ stats.total }}</div>
   </a>
-  <a class="metric" href="/?year={{ filters.year }}&status=open&view={{ filters.view }}" title="未开始 / 进行中 / 待审核 / 整改中；已办结与已归档不算在办">
+  <a class="metric" href="/?year={{ filters.year }}&status=open&view={{ filters.view }}" title="未开始 / 进行中 / 待审核 / 整改中 / 暂搁置；已办结、无需整改与已归档不算在办（暂搁置算在办：挂起不等于关闭）">
     <div class="label">在办任务</div>
     <div class="value info">{{ stats.open }}</div>
   </a>
@@ -39,7 +39,7 @@
     <div class="label">已逾期</div>
     <div class="value danger">{{ stats.overdue }}</div>
   </a>
-  <a class="metric" href="/?year={{ filters.year }}&status=done&view={{ filters.view }}">
+  <a class="metric" href="/?year={{ filters.year }}&status=closed_pending&view={{ filters.view }}" title="已办结，以及已判定无需整改、等归档的">
     <div class="label">已完成未归档</div>
     <div class="value success">{{ stats.done_pending }}</div>
   </a>
@@ -48,6 +48,52 @@
     <div class="value">{{ stats.archived }}</div>
   </a>
 </div>
+
+{% if focus %}
+<div class="focus">
+  <div class="focus-head">
+    <span class="focus-title">需要关注</span>
+    <span class="focus-scope">{{ focus.scope_label }}</span>
+    <span class="focus-note">与上方筛选无关，按当前账号的职责范围统计</span>
+  </div>
+  <div class="focus-cards">
+    {% for c in focus.cards %}
+    <a class="focus-card" href="{{ c.href }}" title="{{ c.hint }}">
+      <span class="fc-label">{{ c.label }}</span>
+      <span class="fc-value {{ c.tone }}">{{ c.value }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if focus.mine %}
+  <div class="focus-mine" id="focus-mine">
+    <div class="fm-head">
+      {{ focus.mine_label }} · 共 <b>{{ focus.mine_total }}</b> 项
+      {% if focus.mine_total > focus.mine | length %}
+      <span class="fm-hint">按急迫程度取前 {{ focus.mine | length }} 项，其余请到台账查看</span>
+      {% endif %}
+    </div>
+    <ol class="fm-list">
+      {% for t in focus.mine %}
+      <li>
+        <span class="fm-rank">{{ loop.index }}</span>
+        <a class="fm-title {{ t.importance_tone }}" href="/tasks/{{ t.id }}">{{ t.title }}</a>
+        <span class="tag {{ t.status_tone }}">{{ t.status_label }}</span>
+        {% if t.overdue_days %}
+        <span class="fm-flag danger">逾期 {{ t.overdue_days }} 天</span>
+        {% elif t.due_date %}
+        <span class="fm-flag">{{ t.due_date | d }}</span>
+        {% else %}
+        <span class="fm-flag muted">常态化</span>
+        {% endif %}
+        <span class="fm-meta">{{ t.dept or '—' }}{% if t.handle_dept and t.handle_dept != t.dept %} → {{ t.handle_dept }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 
 <form class="filter-bar" method="get" action="/">
   <select name="year">
@@ -95,7 +141,7 @@
   <span class="lg-group">
     <span class="lg-title">密级：</span>
     {% for o in dict_options('secrecy') %}
-    <span class="lg-item"><i class="sq" style="background:{{ SECRECY_BG_COLORS.get(o.label, '#ffffff') }};"></i>{{ o.label }}</span>
+    <span class="lg-item"><i class="sq" style="background:{{ level_color('secrecy', o.code, bg=True) }};"></i>{{ o.label }}</span>
     {% endfor %}
     <span class="lg-note">（序号底色）</span>
   </span>
@@ -103,14 +149,15 @@
   <span class="lg-group">
     <span class="lg-title">紧急程度：</span>
     {% for o in dict_options('urgency') %}
-    <span class="lg-item"><i style="background:{{ URGENCY_COLORS.get(o.label, LEVEL_COLOR_FALLBACK) }};"></i>{{ o.label }}</span>
+    <span class="lg-item"><i style="background:{{ level_color('urgency', o.code) }};"></i>{{ o.label }}</span>
     {% endfor %}
+    <span class="lg-note">（序号圆点）</span>
   </span>
   <span class="lg-sep"></span>
   <span class="lg-group">
     <span class="lg-title">重要程度：</span>
     {% for label in IMPORTANCE_LEVELS %}
-    <span class="lg-item"><i class="sq" style="background:{{ IMPORTANCE_COLORS.get(label, LEVEL_COLOR_FALLBACK) }};"></i>{{ label }}</span>
+    <span class="lg-item"><i class="sq" style="background:{{ level_color('importance', label) }};"></i>{{ label }}</span>
     {% endfor %}
     <span class="lg-note">（任务标题底色）</span>
   </span>
@@ -134,9 +181,8 @@
     <tbody>
       {% for t in tasks %}
       <tr>
-        <td class="num"{% if t.secrecy_bg %} style="background:{{ t.secrecy_bg }};"{% endif %}>
-          {% set _u = t.urgency or '普通' %}
-          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;margin-right:6px;background:{{ URGENCY_COLORS.get(_u, LEVEL_COLOR_FALLBACK) }};"></span>{{ loop.index }}
+        <td class="num" style="background:{{ level_color('secrecy', t.secrecy, bg=True) }};">
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;margin-right:6px;background:{{ level_color('urgency', t.urgency) }};"></span>{{ loop.index }}
         </td>
         <td class="nowrap" style="color:var(--text-3);font-size:12px;">{{ t.code }}</td>
         <td class="title-cell {{ t.importance_tone }}">

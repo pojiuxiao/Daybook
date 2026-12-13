@@ -2,6 +2,13 @@
 {% block title %}登记事件 · {{ APP_NAME }}{% endblock %}
 
 {% block content %}
+{# 有待接收发文时才出现的带入卡片：浅红底提醒「这条还没登记成事件」（2026-12-09 大杨要求）。
+   黄色太温和，容易被当成普通提示划过去；这里用 danger 系里最浅的一档，不刺眼但看得出来。 #}
+<style>
+  .card.pending-card { background: var(--danger-bg); border-color: var(--danger-line); }
+  .card.pending-card > .form-grid > .field > label { color: var(--danger); }
+  .card.pending-card .hint { color: var(--danger); opacity: .85; }
+</style>
 <div class="page-head">
   <div>
     <h1>登记事件</h1>
@@ -15,7 +22,7 @@
 {# 2026-12-06：原来独立的「从发文导入」页并进本页。以前要先去另一个页面挑发文，现在就在表单上方
    一个下拉，选了自动带入字段、提交时连附件一起复制；不选就是纯手工登记。 #}
 {% if pending_docs %}
-<form method="get" action="/docs/new" class="card" style="margin-bottom:14px;padding:14px 16px;">
+<form method="get" action="/docs/new" class="card pending-card" style="margin-bottom:14px;padding:14px 16px;">
   <div class="form-grid c2" style="align-items:end;">
     <div class="field" style="margin:0;">
       <label>从待接收发文带入 <span class="hint">（本科室已收到 {{ pending_docs|length }} 份还没登记成事件）</span></label>
@@ -103,6 +110,25 @@
 
   <div class="form-grid c2">
     <div class="field">
+      <label>专题 <span class="hint">（同一工作线上的事件选同一个）</span></label>
+      {# 2026-12-09 改版：专题从「自由填写」改成「下拉选择」，避免手填打错一个字裂成两个桶。
+         下拉里没有想要的专题时选最后一项，右边会冒出输入框，保存时自动建档。 #}
+      <select name="topic" data-topic-new="topicNew">
+        <option value="">（不归专题）</option>
+        {% for t in topics %}
+        <option value="{{ t }}" {{ 'selected' if t == prefill.topic else '' }}>{{ t }}</option>
+        {% endfor %}
+        {# 老数据里出现过、还没建档的专题：留一个选项并且选中，否则一保存就被清空 #}
+        {% if prefill.topic and prefill.topic not in topics %}
+        <option value="{{ prefill.topic }}" selected>{{ prefill.topic }}（未建档）</option>
+        {% endif %}
+        <option value="__new__">＋ 新建专题…</option>
+      </select>
+      <input type="text" name="new_topic" id="topicNew" maxlength="80" style="display:none;margin-top:6px;"
+             placeholder="输入新专题名，例如：2026 医保基金自查自纠">
+      <div class="help">选填。下拉里是已建好的专题，直接选；确实没有才用「＋ 新建专题…」，建一次以后就都在下拉里了。在「打印中心 → 按专题」可把这个专题的事件连同任务打成一本。</div>
+    </div>
+    <div class="field">
       <label>督办层级 / 督办人</label>
       <input type="text" name="supervisor" value="{{ prefill.supervisor }}" placeholder="例如：院办督办">
     </div>
@@ -179,6 +205,7 @@
   sync();
 })();
 </script>
+<script src="{{ asset_url('js/doc_topic.js') }}"></script>
 <script src="{{ asset_url('js/upload.js') }}"></script>
 <script src="{{ asset_url('js/doc_autofill.js') }}"></script>
 <script>

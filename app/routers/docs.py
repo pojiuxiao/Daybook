@@ -28,6 +28,7 @@ from app.models import (
 )
 from app.services import admin_service as adm
 from app.services import archive
+from app.services import doc_service as docsvc
 from app.services import issued_service as isvc
 from app.services import oplog
 from app.services import task_service as svc
@@ -120,6 +121,8 @@ def doc_list(
                 IncomingDoc.title.like(like),
                 IncomingDoc.doc_no.like(like),
                 IncomingDoc.source_org.like(like),
+                # 专题也进关键字搜索：否则想把一个专题的事件凑齐，只能去打印中心
+                IncomingDoc.topic.like(like),
             )
         )
     if y:
@@ -176,6 +179,7 @@ def doc_new(request: Request, issued_id: str = "", db: Session = Depends(get_db)
         "urgency": "",
         "importance": "一般",
         "supervisor": "",
+        "topic": "",
         "summary": "",
         "remark": "",
     }
@@ -204,6 +208,9 @@ def doc_new(request: Request, issued_id: str = "", db: Session = Depends(get_db)
             "pending_docs": pending,
             "selected_issued": selected,
             "prefill": prefill,
+            # 专题补全：已有专题名做 datalist 候选，敲两个字就能复用上次的写法，
+            # 免得同一专题写成「医保自查」「医保基金自查自纠」两个桶，打印时凑不齐
+            "topics": docsvc.topic_options(db),
             "err": request.query_params.get("err", ""),
             # 私密事件：指定可见用户的多选来源（登记人本人自动包含，无需选自己）
             # 每个选项带「绑定人员名」，选项里用户名与人员名并排显示，便于辨认是谁
@@ -227,6 +234,8 @@ async def doc_create(
     urgency: str = Form("普通"),
     importance: str = Form("一般"),
     supervisor: str = Form(""),
+    topic: str = Form(""),
+    new_topic: str = Form(""),  # 下拉选「＋ 新建专题…」时现填的名字，保存即建档
     summary: str = Form(""),
     remark: str = Form(""),
     uploader: str = Form(""),
@@ -264,6 +273,8 @@ async def doc_create(
         remark_text = (remark_text + f"〔自发文「{row.title}」导入〕").strip()
 
     allowed = ",".join(u.strip() for u in allowed_viewers if u and u.strip())
+    # 专题：下拉选的 or 现建的名字，统一走 resolve_topic（顺便把新名字建进字典）
+    topic_name = docsvc.resolve_topic(db, topic, new_topic)
     doc = IncomingDoc(
         title=title.strip(),
         doc_no=doc_no.strip(),
@@ -274,6 +285,7 @@ async def doc_create(
         urgency=urgency.strip() or "普通",
         importance=(importance.strip() if importance.strip() in IMPORTANCE_LEVELS else "一般"),
         supervisor=supervisor.strip(),
+        topic=topic_name,
         summary=summary.strip(),
         remark=remark_text,
         created_by=(user.username if user else ""),
@@ -292,7 +304,8 @@ async def doc_create(
             f"从发文「{row.title}」带入生成事件「{doc.title}」" if row
             else f"登记事件「{doc.title}」"
         ),
-        detail=f"密级 {doc.secrecy}；紧急程度 {doc.urgency}；重要程度 {doc.importance}",
+        detail=f"密级 {doc.secrecy}；紧急程度 {doc.urgency}；重要程度 {doc.importance}"
+        + (f"；专题 {doc.topic}" if doc.topic else ""),
         operator=(user.username if user else ""),
     )
 
@@ -497,6 +510,8 @@ def doc_detail(
         "doc_detail.html",
         {
             "doc": doc,
+            # 编辑弹窗里「专题」的 datalist 候选（与登记表单同一份口径）
+            "topics": docsvc.topic_options(db),
             "files": doc.files,
             "files_size": archive.human_size(doc.files_size),
             "tasks": tasks,
@@ -582,6 +597,7 @@ _DOC_FIELDS = {
     "urgency": "紧急程度",
     "importance": "重要程度",
     "supervisor": "督办层级",
+    "topic": "专题",
     "summary": "要求摘要",
     "remark": "备注",
     "is_private": "是否私密",
@@ -614,6 +630,8 @@ async def doc_edit(
     urgency: str = Form("普通"),
     importance: str = Form("一般"),
     supervisor: str = Form(""),
+    topic: str = Form(""),
+    new_topic: str = Form(""),  # 下拉选「＋ 新建专题…」时现填的名字，保存即建档
     summary: str = Form(""),
     remark: str = Form(""),
     is_private: str = Form(""),
@@ -649,6 +667,7 @@ async def doc_edit(
     doc.urgency = urgency.strip() or "普通"
     doc.importance = importance.strip() if importance.strip() in IMPORTANCE_LEVELS else "一般"
     doc.supervisor = supervisor.strip()
+    doc.topic = docsvc.resolve_topic(db, topic, new_topic)
     doc.summary = summary.strip()
     doc.remark = remark.strip()
     doc.is_private = (is_private == "1" or is_private == "on")
