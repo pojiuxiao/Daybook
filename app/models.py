@@ -675,6 +675,9 @@ class Task(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(40), unique=True)  # 任务编号 RW-2026-0031
+    # 外部系统幂等键（REST API v1.1.0）：如 workmg:42。可空——网页手工建的留空，
+    # SQLite 唯一索引里 NULL 互不冲突，不会被唯一约束卡住；写库时凭它去重。
+    external_ref: Mapped[Optional[str]] = mapped_column(String(100), unique=True, default=None)
     title: Mapped[str] = mapped_column(String(300))
     content: Mapped[str] = mapped_column(Text, default="")  # 任务内容描述
     deliverable: Mapped[str] = mapped_column(String(400), default="")  # 交付物要求

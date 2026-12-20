@@ -428,6 +428,29 @@ def test_sandbox() -> None:
         check("合法上传名被接受", p.is_file())
         check("上传落进暂存区", r.STAGE_DIR in p.parents, str(p))
 
+        # 2026-12-16：带版本号的备份名也要能传（新格式点换下划线，历史格式带点）
+        for good in (
+            "backup_20261216_105824_v0_15_0.zip",
+            "backup_20261216_105824_v0_15_0_2.zip",
+            "backup_20261216_105824_v0.15.0.zip",
+        ):
+            try:
+                q = r.save_upload(open(old_db, "rb"), good)
+                ok = q.is_file() and r.uploaded_path(q.name) == q.resolve()
+                if not ok:
+                    raise r.RestoreError("落盘后 token 回读不一致")
+                check(f"版本号备份名可上传：{good}", True)
+            except r.RestoreError as e:
+                check(f"版本号备份名可上传：{good}", False, str(e))
+
+        # 带点放行只限版本段那种「正常点」：双点、点开头仍然拒
+        for bad in ("a..b.zip", ".hidden.zip", "backup_20261216_105824_v0.15.0..zip"):
+            try:
+                r.save_upload(open(old_db, "rb"), bad)
+                check(f"怪异带点名被拒：{bad!r}", False, "竟然通过了")
+            except r.RestoreError:
+                check(f"怪异带点名被拒：{bad!r}", True)
+
         # ---------------------------------------------------------- 8 版本一致性
         section("A8. 版本号自检")
         import app.services.version_service as v

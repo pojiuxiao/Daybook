@@ -114,6 +114,13 @@ check("总览有打印按钮", 'id="assetPrint"' in home)
 check("总览有导入入口", 'href="/assets/import"' in home)
 check("总览有模板下载", 'href="/assets/template.xlsx"' in home)
 check("导出链接指向 export.xlsx", 'href="/assets/export.xlsx"' in home)
+# 2026-12-13：数据工具从顶部工具条移进「01 资产清单」面板头（标题与搜索框之间）
+_p_head = home.find('class="panel-head"')
+_p_tools = home.find('class="head-tools"')
+_p_search = home.find('id="assetSearch"')
+check("工具位于资产清单面板头内", _p_head >= 0 and _p_head < _p_tools < _p_search,
+      f"head={_p_head} tools={_p_tools} search={_p_search}")
+check("总览顶部工具条已移除", 'class="view-tools"' not in home)
 
 user_home = usr.get("/assets").text
 check("普通科室无导入入口", 'href="/assets/import"' not in user_home)
@@ -125,6 +132,7 @@ flows_page = adm.get("/assets/flows").text
 check("出入库页打印链接带 scope=flows", 'id="assetPrint" href="/assets/print?scope=flows"' in flows_page)
 check("出入库页不显示导出按钮", 'id="assetExport"' not in flows_page)
 check("出入库页不显示导入按钮", 'href="/assets/import"' not in flows_page)
+check("出入库页打印仍在顶部工具条", 'class="view-tools"' in flows_page)
 for path in ("/assets/repairs", "/assets/scraps"):
     check(f"{path} 不显示打印按钮（避免误导为资产台账）",
           'id="assetPrint"' not in adm.get(path).text)
@@ -144,6 +152,15 @@ check("报表含签字栏", "科室负责人" in report and "制表人" in repor
 check("报表含打印人", "张管理" in report)
 check("报表含状态分布", "状态分布" in report and "科室分布" in report)
 check("报表未残留模板标记", "{{" not in report and "{%" not in report)
+# 2026-12-13：签字栏改「每页页脚」——打印时 fixed 逐页重复，屏幕预览仍保留文末签字栏
+_pf = report.find('class="rpt-sign-print"')
+check("报表含逐页打印页脚", _pf >= 0)
+check("页脚含制表人/科室负责人/日期", _pf >= 0 and all(
+    x in report[_pf:_pf + 400] for x in ("制表人：", "科室负责人：", "日期：")))
+check("打印页脚用 fixed 逐页重复", "position: fixed" in report and ".rpt-sign-print" in report)
+check("打印时隐藏文末签字栏", ".rpt-page > .rpt-sign { display: none" in report)
+check("屏幕预览仍保留文末签字栏", 'class="rpt-sign"' in report)
+check("@page 给页脚留底部空白", "margin: 12mm 13mm 20mm" in report)
 
 r2 = adm.get("/assets/print?kw=0102")
 check("关键字筛选只留 0102", "ZC-2026-0102" in r2.text and "ZC-2026-0101" not in r2.text)
@@ -161,6 +178,7 @@ check("质保筛选提示写进筛选说明", "质保临期/过期" in r6.text)
 rf = adm.get("/assets/print?scope=flows")
 check("流水报表 200", rf.status_code == 200, str(rf.status_code))
 check("流水报表标题", "资产出入库流水报表" in rf.text)
+check("流水报表同样带逐页页脚", 'class="rpt-sign-print"' in rf.text)
 check("流水报表含入库单号", "RK-" in rf.text)
 check("流水报表含资产编号", "ZC-2026-0101" in rf.text)
 ri = adm.get("/assets/print?scope=flows&direction=in")

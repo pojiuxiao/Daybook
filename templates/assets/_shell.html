@@ -75,21 +75,14 @@
       {% if scrap_badge %}<span class="nav-count rust">{{ scrap_badge }}</span>{% endif %}</a>
   </nav>
 
-  {# 数据工具：导入导出与打印报表（2026-12-12）。导入只给仓库/管理员，导出打印按可见范围。 #}
+  {# 数据工具（2026-12-12）：总览页的导入导出/打印已移到「01 资产清单」面板头（2026-12-13），
+     这里只保留出入库视图的打印报表；维修/报废刻意不显示，免得出成资产台账。 #}
+  {% if view == 'flows' %}
   <div class="view-tools" aria-label="数据工具">
-    {% if view == 'overview' %}
-    <a class="tool-btn" id="assetExport" href="/assets/export.xlsx"
-       title="导出当前筛选条件下的资产台账">导出 Excel</a>
-    {% endif %}
-    {% if view == 'overview' or view == 'flows' %}
-    <a class="tool-btn" id="assetPrint" href="/assets/print{% if view == 'flows' %}?scope=flows{% endif %}"
+    <a class="tool-btn" id="assetPrint" href="/assets/print?scope=flows"
        title="A4 横向打印，支持台账与出入库流水">打印报表</a>
-    {% endif %}
-    {% if view == 'overview' and can_operate %}
-    <a class="tool-btn" href="/assets/import" title="批量导入资产，自动生成采购入库单">导入 Excel</a>
-    <a class="tool-btn subtle" href="/assets/template.xlsx" title="下载标准导入模板">导入模板</a>
-    {% endif %}
   </div>
+  {% endif %}
 
   {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
   {% if ok %}<div class="flash ok">{{ ok }}</div>{% endif %}

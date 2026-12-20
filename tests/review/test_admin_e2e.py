@@ -360,15 +360,20 @@ def test_backup() -> None:
     zpath = BACKUPS / info["name"]
     check("备份文件已生成", zpath.exists() and zpath.stat().st_size > 0, info)
 
-    # 文件名要带「备份时的版本号」（2026-12-06 大杨要求），老格式仍要认
+    # 文件名要带「备份时的版本号」（2026-12-06 大杨要求），老格式仍要认。
+    # 2026-12-16：版本号里的 "." 换 "_"（文件名主体不带点，还原上传才不会被卡）
     import re as _re
 
     check(
         "备份文件名带版本号",
-        bool(_re.match(r"^backup_\d{8}_\d{6}_v[0-9A-Za-z.\-]+\.zip$", info["name"])),
+        bool(_re.match(r"^backup_\d{8}_\d{6}_v[0-9A-Za-z_\-]+\.zip$", info["name"])),
         info["name"],
     )
-    check("文件名里的版本=当前版本", adm.current_version() in info["name"], info["name"])
+    check("文件名主体不含点", "." not in info["name"][:-4], info["name"])
+    check("新格式备份名能过白名单", bool(adm.BACKUP_NAME_RE.match(info["name"])), info["name"])
+    check("文件名里的版本=当前版本", adm.current_version().replace(".", "_") in info["name"], info["name"])
+    # 历史生成的带点版本名仍要能解析（列表下载/还原兼容）
+    check("兼容带点版本的历史备份名", bool(adm.BACKUP_NAME_RE.match("backup_20261216_105824_v0.15.0.zip")))
     check("兼容老格式备份名", bool(adm.BACKUP_NAME_RE.match("backup_20260101_000000.zip")))
     check("兼容带序号老格式", bool(adm.BACKUP_NAME_RE.match("backup_20260101_000000_2.zip")))
     check("拒绝穿模的版本段", not adm.BACKUP_NAME_RE.match("backup_20260101_000000_v0.13.0/../x.zip"))

@@ -143,6 +143,11 @@ def collect_current() -> dict[str, Path]:
         fp = ROOT / fn
         if fp.is_file():
             out[fn] = fp
+    # 对外对接文档：docs/ 整目录不进包，这里精确挑出来的才进
+    for fn in ("docs/REST_API_v1.md",):
+        fp = ROOT / fn
+        if fp.is_file() and not skip_reason(fn):
+            out[fn] = fp
     return out
 
 

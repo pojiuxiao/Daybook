@@ -38,6 +38,17 @@
           <p id="assetPanelMeta">按编号排序 · 共 {{ assets|length }} 项</p>
         </div>
       </div>
+      {# 数据工具（2026-12-13）：从顶部工具条移到面板头标题与搜索框之间，链接与 id 不变，assets.js 仍按 id 挂筛选参数 #}
+      <div class="head-tools" aria-label="数据工具">
+        <a class="tool-btn" id="assetExport" href="/assets/export.xlsx"
+           title="导出当前筛选条件下的资产台账">导出 Excel</a>
+        <a class="tool-btn" id="assetPrint" href="/assets/print"
+           title="A4 横向打印，支持台账与出入库流水">打印报表</a>
+        {% if can_operate %}
+        <a class="tool-btn" href="/assets/import" title="批量导入资产，自动生成采购入库单">导入 Excel</a>
+        <a class="tool-btn subtle" href="/assets/template.xlsx" title="下载标准导入模板">导入模板</a>
+        {% endif %}
+      </div>
       <div class="search">
         {{ i('search', 13) }}
         <input id="assetSearch" type="search" placeholder="搜索名称 / 编号 / 使用人" aria-label="搜索资产">

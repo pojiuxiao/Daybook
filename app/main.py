@@ -19,6 +19,7 @@ from app.config import ARCHIVE_DIR
 from app.auth import AuthRedirect, COOKIE_NAME, read_session
 from app.database import SessionLocal, init_db
 from app.models import PERM_CODES, Setting, User, UserPerm, normalize_perms
+from app.routers import api_v1 as api_router
 from app.routers import archive as archive_router
 from app.routers import admin, assets as assets_router, auth as auth_router, defs, docs, issued, me as me_router, print_views, tasks
 from app.services import perm_service
@@ -61,6 +62,12 @@ async def _auth_redirect_handler(request: Request, exc: AuthRedirect):
     return RedirectResponse(exc.location, status_code=303)
 
 
+# 对外 REST API 的统一错误信封（注册在 app 层，APIRouter 不支持 exception_handler）
+@app.exception_handler(api_router.ApiError)
+async def _api_error_handler(request: Request, exc: api_router.ApiError):
+    return await api_router.api_error_handler(request, exc)
+
+
 # 白名单：无需登录即可访问（登录页自身、登出、静态资源、健康检查、接口文档）
 _WHITE = {"/login", "/logout", "/healthz", "/api-docs", "/api-docs/openapi.json"}
 
@@ -77,6 +84,14 @@ async def auth_middleware(request: Request, call_next):
     from urllib.parse import quote
 
     path = request.url.path
+    # 对外 REST API：走 Bearer 令牌鉴权（路由依赖 api_user），不适用网页会话。
+    # 这里放行、不 303 跳登录页——否则程序化调用方拿到的是 HTML 重定向而非 JSON 401。
+    if path.startswith("/api/v1"):
+        request.state.uid = None
+        request.state.user = None
+        request.state.perms = set()
+        request.state.modules = set()
+        return await call_next(request)
     if path in _WHITE or path.startswith("/static"):
         request.state.uid = read_session(request.cookies.get(COOKIE_NAME))
         request.state.user = None
@@ -152,6 +167,7 @@ async def auth_middleware(request: Request, call_next):
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+app.include_router(api_router.router)   # 对外 REST API v1（Bearer 令牌，独立于网页会话）
 app.include_router(tasks.home_router)   # 首页 `/` 不挂模块守卫（无权限用户落脚点）
 app.include_router(tasks.router)
 app.include_router(docs.router)

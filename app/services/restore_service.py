@@ -103,8 +103,13 @@ NOTE_MEMBER = "_备份说明.txt"
 MAX_BACKUP_MB = 4096
 
 # 允许上传的备份包文件名（与后台备份的命名规则一致，另外放宽一点，
-# 因为同事可能从别的机器拷过来一份，名字不一定符合我们的规则）
-_UPLOAD_NAME_RE = re.compile(r"^[0-9A-Za-z_\-一-鿿]+\.zip$", re.UNICODE)
+# 因为同事可能从别的机器拷过来一份，名字不一定符合我们的规则）。
+# 2026-12-16：允许中间带点（兼容历史生成的 backup_..._v0.15.0.zip —— 当时
+# create_backup 往名字里塞了版本号，这里却没放行「点」，导致自己的备份还原不了）；
+# 但禁双点、禁点开头，防止穿越和怪异文件名。
+_UPLOAD_NAME_RE = re.compile(
+    r"^(?!.*\.\.)[0-9A-Za-z_\-一-鿿][0-9A-Za-z_\-.一-鿿]*\.zip$", re.UNICODE
+)
 
 # 文件名长度上限。落盘名是 upload_<时间戳>_<原名>，原名太长会顶到 Windows
 # 的 260 字符路径上限（项目路径本身就不短），报错还很难懂，直接提前拒。
@@ -705,7 +710,7 @@ def apply_restore(zip_path: Path, info: dict, note: str = "") -> dict:
 
 
 def _undo_restore(written_db: Path | None, archive_moved: bool) -> None:
-    """还原中途失败：把已经动过的部分退回去。
+    r"""还原中途失败：把已经动过的部分退回去。
 
     库这一侧靠的是第 1 条的**退路备份**（`data\backups\pre_restore_*.zip`）——
     换库走的是 SQLite 在线备份接口，页面上的提示里已经把退路文件名告诉管理员了，

@@ -56,12 +56,15 @@ BACKUP_DIR = DATA_DIR / "backups"
 # 自动保留最近多少份备份（多了自动删最旧的）
 BACKUP_KEEP = 10
 # 备份文件名白名单：严格校验，防止 ../../ 之类穿越出去
-# 允许三种写法（2026-12-06 起文件名带备份时的版本号）：
+# 允许四种写法（2026-12-06 起文件名带备份时的版本号）：
 #   backup_20261014_093000.zip                       ← 老格式，历史备份仍可下载/删除
-#   backup_20261014_093000_v0.13.0.zip               ← 新格式
-#   backup_20261014_093000_v0.13.0_2.zip             ← 同一秒重名加序号
-# 版本段只放行字母/数字/点/横线，不含斜杠，穿越不出去。
-BACKUP_NAME_RE = re.compile(r"^backup_\d{8}_\d{6}(_v[0-9A-Za-z.\-]+)?(_\d{1,3})?\.zip$")
+#   backup_20261014_093000_v0_15_0.zip               ← 新格式（版本号的点换下划线）
+#   backup_20261014_093000_v0.13.0.zip               ← 历史带点格式，仍可下载/还原
+#   backup_20261014_093000_v0_15_0_2.zip             ← 同一秒重名加序号
+# 版本段只放行字母/数字/点/下划线/横线，不含斜杠，穿越不出去。
+# 注意：这里放行「点」只为了兼容历史备份；新生成的名字不再带点，
+# 因为还原上传的校验（restore_service._UPLOAD_NAME_RE）历史上不收点。
+BACKUP_NAME_RE = re.compile(r"^backup_\d{8}_\d{6}(_v[0-9A-Za-z._\-]+)?(_\d{1,3})?\.zip$")
 
 # 字典出厂默认值（仅当该分类一条都没有时写入，绝不覆盖管理员改过的）
 DICT_DEFAULTS: dict[str, list[tuple[str, bool]]] = {
@@ -1204,9 +1207,11 @@ def create_backup(note: str = "") -> dict:
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     # 文件名带上「备份时的版本号」，升级后翻备份目录能一眼看出这份是哪版的数据。
+    # 版本号里的 "." 一律换成 "_"（2026-12-16 大杨要求）：文件名不带点更干净，
+    # 也避免还原上传时被白名单卡住（曾经因为名字带点导致自己的备份还原不了）。
     # 版本号读不出来（_VERSION.txt 缺失/损坏）就不加这一段，退回老格式。
     ver = current_version()
-    tag = f"_v{ver}" if is_valid_version(ver) else ""
+    tag = f"_v{ver.replace('.', '_')}" if is_valid_version(ver) else ""
     # 同一秒内连续点两次备份会撞名 → 加后缀，绝不静默覆盖已有备份
     name = f"backup_{ts}{tag}.zip"
     seq = 2

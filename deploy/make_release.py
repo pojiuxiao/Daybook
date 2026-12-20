@@ -86,6 +86,11 @@ INCLUDE_ROOT_FILES = (
     "_VERSION.txt",
 )
 
+# docs/ 整目录不进包（内部规范文档留开发机）；只把对外对接文档单独纳进来
+INCLUDE_EXTRA_FILES = (
+    "docs/REST_API_v1.md",
+)
+
 # 任何层级都不打进去的目录名
 SKIP_DIR_NAMES = {
     "__pycache__",
@@ -307,6 +312,17 @@ def collect_files() -> tuple[list[tuple[Path, str]], dict]:
                 picked.append((fp, rel))
 
     for fn in INCLUDE_ROOT_FILES:
+        fp = BASE_DIR / fn
+        if not fp.is_file():
+            continue
+        reason = should_skip(fp, fn)
+        if reason:
+            note(reason)
+            continue
+        picked.append((fp, fn))
+
+    # 对外对接文档等单文件：docs/ 整目录不进包，这里精确挑出来的才进
+    for fn in INCLUDE_EXTRA_FILES:
         fp = BASE_DIR / fn
         if not fp.is_file():
             continue

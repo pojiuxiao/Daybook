@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
   <style>
     /* 资产台账列多，A4 横向；页眉页脚交给浏览器设置，这里只管内容 */
-    @page { size: A4 landscape; margin: 12mm 13mm; }
+    /* 底部多留 20mm 给逐页重复的签字栏，正文不会压到页脚 */
+    @page { size: A4 landscape; margin: 12mm 13mm 20mm; }
     .rpt-page, .rpt-toolbar { width: auto; max-width: 1080px; }
     .rpt-page { padding: 0; }
     .rpt-tbl { font-size: 10.5px; }
@@ -33,12 +34,38 @@
     /* 筛选条件是打印稿的口径说明，必须能看清；别用弱化色 */
     .rpt-note { font-size: 11px; color: var(--rpt-ink); margin: 10px 0 4px; }
     .rpt-sign { display: flex; justify-content: space-between; margin-top: 26px; font-size: 11px; }
-    .rpt-sign span { display: inline-block; min-width: 190px; border-top: 1px solid var(--rpt-line); padding-top: 5px; }
+    .rpt-sign span, .rpt-sign-print span {
+      display: inline-block; min-width: 190px;
+      border-top: 1px solid var(--rpt-line); padding-top: 5px;
+    }
     .rpt-tbl tfoot td { font-weight: 600; background: var(--rpt-head-bg); }
-    @media print { .rpt-toolbar, .rpt-form { display: none !important; } }
+    /* 屏幕预览照旧用文末签字栏；打印专用页脚默认不显示 */
+    .rpt-sign-print { display: none; }
+    @media print {
+      .rpt-toolbar, .rpt-form { display: none !important; }
+      /* 文末签字栏撤出文档流，避免内容一多就孤零零独占第二页 */
+      .rpt-page > .rpt-sign { display: none !important; }
+      /* Chrome / Edge 打印会把 position:fixed 元素逐页重复，正好当页脚用 */
+      .rpt-sign-print {
+        display: flex !important;
+        justify-content: space-between;
+        position: fixed; left: 0; right: 0; bottom: 4mm;
+        margin: 0; padding: 6px 4mm 0;
+        font-size: 11px; color: var(--rpt-ink);
+        background: #fff; z-index: 5;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+    }
   </style>
 </head>
 <body class="rpt-body">
+
+{# 打印页脚：打印时逐页重复；屏幕预览仍用文末的 .rpt-sign #}
+<div class="rpt-sign-print">
+  <span>制表人：{{ printed_by or '—' }}</span>
+  <span>科室负责人：____________</span>
+  <span>日期：{{ printed_at | d }}</span>
+</div>
 
 <div class="rpt-toolbar no-print">
   <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
