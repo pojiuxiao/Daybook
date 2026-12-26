@@ -1,0 +1,91 @@
+{% extends "suppliers/_shell.html" %}
+{% block sup_body %}
+<div class="card" style="max-width:820px;">
+  <div class="card-head">
+    <h2>从任务生成派单</h2>
+    <span class="hint">选好供应商与服务人员后自动校验资质与保密协议</span>
+  </div>
+  <form method="get" action="/suppliers/dispatches/new" id="gateForm">
+    <div class="sup-form">
+      <div class="full">
+        <label>来源任务 *</label>
+        <select name="task_id" required>
+          <option value="">请选择院内任务</option>
+          {% for t in tasks %}
+          <option value="{{ t.id }}" {{ 'selected' if task and task.id == t.id else '' }}>{{ t.code }} {{ t.title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>承接供应商 *</label>
+        <select name="supplier_id" id="supSel" required>
+          <option value="">请选择</option>
+          {% for s in sups %}
+          <option value="{{ s.id }}" {{ 'selected' if sup and sup.id == s.id else '' }}>{{ s.name }}（{{ s.status_label }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>现场服务人员 *</label>
+        <select name="staff_id" id="staffSel" required>
+          <option value="">请选择</option>
+          {% for p in staffs %}
+          <option value="{{ p.id }}" data-sup="{{ p.supplier_id }}" {{ 'selected' if staff and staff.id == p.id else '' }}>{{ p.name }}（{{ p.role or '服务人员' }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="full">
+        <button class="btn" type="submit">校验资质与保密协议</button>
+      </div>
+    </div>
+  </form>
+
+  {% if sup and staff %}
+  <div class="sup-gate {{ '' if gate_ok else 'bad' }}" style="margin-top:14px;">
+    {% if gate_ok %}
+      校验通过：{{ sup.name }} 合作中且资质有效；{{ staff.name }} 的保密协议「{{ nda.code }}」有效（到期 {{ nda.expires_on | d }}）。
+      {% if nda.state == 'soon' %}注意：该协议即将到期，请及时安排续签。{% endif %}
+    {% else %}
+      不能派单：{{ gate_msg }}
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/suppliers/dispatches/new" style="margin-top:14px;">
+    <input type="hidden" name="task_id" value="{{ task.id if task else '' }}">
+    <input type="hidden" name="supplier_id" value="{{ sup.id if sup else '' }}">
+    <input type="hidden" name="staff_id" value="{{ staff.id if staff else '' }}">
+    <div class="sup-form">
+      <div>
+        <label>要求完成时限</label>
+        <input type="datetime-local" name="due_at">
+      </div>
+      <div>
+        <label>派单说明</label>
+        <input type="text" name="note" placeholder="如：门诊楼空调维保，进场需佩戴工牌">
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:16px;">
+      <button class="btn primary" type="submit" {{ 'disabled' if not (task and sup and staff and gate_ok) else '' }}>确认生成派单</button>
+      <a class="btn" href="/suppliers/dispatches">返回派单列表</a>
+    </div>
+  </form>
+</div>
+<script>
+(function () {
+  var sel = document.getElementById('supSel');
+  var st = document.getElementById('staffSel');
+  if (!sel || !st) return;
+  function filterStaff() {
+    var sid = sel.value;
+    Array.prototype.forEach.call(st.options, function (o) {
+      if (!o.value) return;
+      o.hidden = !!sid && o.getAttribute('data-sup') !== sid;
+    });
+    if (st.value && st.options[st.selectedIndex] && st.options[st.selectedIndex].hidden) st.value = '';
+  }
+  sel.addEventListener('change', filterStaff);
+  filterStaff();
+})();
+</script>
+{% endblock %}

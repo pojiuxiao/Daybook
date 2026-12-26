@@ -69,8 +69,10 @@ VERSION_FILE = BASE_DIR / "_VERSION.txt"
 INIT_FILE = BASE_DIR / "app" / "__init__.py"
 DEFAULT_OUT_DIR = BASE_DIR / "dist"
 
-# 要打进包里的顶层目录
-INCLUDE_TOP_DIRS = ("app", "templates", "static", "deploy", "collab", "tests")
+# 要打进包里的顶层目录（2026-12-25 起不再包含激活程序）
+INCLUDE_TOP_DIRS = (
+    "app", "templates", "static", "deploy", "collab", "tests",
+)
 
 # 要打进包里的根级单文件
 INCLUDE_ROOT_FILES = (
@@ -86,7 +88,8 @@ INCLUDE_ROOT_FILES = (
     "_VERSION.txt",
 )
 
-# docs/ 整目录不进包（内部规范文档留开发机）；只把对外对接文档单独纳进来
+# docs/ 整目录不进包（内部规范文档留开发机）；只把对外对接文档单独纳进来。
+# 激活功能已取消，keys/ 不再入包。
 INCLUDE_EXTRA_FILES = (
     "docs/REST_API_v1.md",
 )
@@ -109,8 +112,8 @@ SKIP_DIR_NAMES = {
 }
 
 # 任何层级都不打进去的文件后缀 / 前缀
-SKIP_SUFFIXES = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".tmp", ".db", ".sqlite"}
-SKIP_NAMES = {".env", ".DS_Store", "Thumbs.db", "Desktop.ini"}
+SKIP_SUFFIXES = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".tmp", ".db", ".sqlite", ".lic"}
+SKIP_NAMES = {".env", ".DS_Store", "Thumbs.db", "Desktop.ini", "private.pem"}
 
 # tests/review 下审查/截图/演示数据产物：体积大、服务器用不到，不进升级包。
 # 按目录名特征识别，避免每加一批新截图就要改一次清单。
@@ -121,7 +124,7 @@ def is_artifact_dir(name: str) -> bool:
     return any(marker in name for marker in ARTIFACT_DIR_MARKERS)
 
 # 二次兜底：这些顶层绝不打（防止有人往 INCLUDE 里加了危险项）
-FORBIDDEN_TOP = {"data", ".venv", ".env", ".git", ".workbuddy"}
+FORBIDDEN_TOP = {"data", ".venv", ".env", ".git", ".workbuddy", ".activation"}
 
 # 单个升级包上限不在这里管（由 upgrade_service 检查）
 
@@ -272,6 +275,8 @@ def should_skip(path: Path, rel: str) -> str:
         return "敏感/系统文件"
     if name.startswith(".env"):
         return "含密钥，绝不入包"
+    if name.endswith(".lic") or name.endswith(".fp.json") or rel.startswith(".activation/"):
+        return "本机激活状态，绝不入包"
     if any(part in SKIP_DIR_NAMES for part in path.parts):
         return "缓存/环境目录"
     if is_artifact_dir(name) or any(is_artifact_dir(part) for part in path.parts):

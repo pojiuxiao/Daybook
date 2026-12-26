@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f9d73">
+<title>任务管理系统 · 使用帮助</title>
+<style>
+  :root{
+    --brand:#0f9d73; --brand-d:#0b7e5c; --brand-l:#e7f6f0;
+    --ink:#1b2b26; --ink-2:#4a5c56; --ink-3:#84938e;
+    --line:#e4ece8; --bg:#f5f8f6; --card:#fff;
+    --warn:#b8770a; --warn-bg:#fff7e6; --danger:#c0392b; --danger-bg:#fdecea;
+    --info:#1a6fc4; --info-bg:#eaf2fc;
+    --radius:14px; --shadow:0 2px 14px rgba(15,90,70,.07);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased;
+  }
+  /* 顶部栏 */
+  header{
+    position:sticky;top:0;z-index:50;
+    background:linear-gradient(135deg,#0b7e5c,#0f9d73 60%,#17b389);
+    color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;
+    box-shadow:0 2px 12px rgba(11,126,92,.25);
+  }
+  header .top{display:flex;align-items:center;gap:10px}
+  header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.3px}
+  header .badge{font-size:11px;background:rgba(255,255,255,.2);padding:2px 9px;border-radius:20px;white-space:nowrap}
+  header p{margin:6px 0 0;font-size:12.5px;opacity:.9;line-height:1.5}
+  .menu-btn{
+    margin-left:auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);
+    color:#fff;border-radius:10px;padding:7px 12px;font-size:13px;cursor:pointer;white-space:nowrap;
+  }
+  /* 目录抽屉 */
+  #toc{
+    position:fixed;inset:0;z-index:100;background:rgba(8,30,24,.45);
+    display:none;padding-top:0;
+  }
+  #toc.open{display:block}
+  .toc-panel{
+    background:#fff;height:100%;max-width:360px;margin-left:auto;overflow-y:auto;
+    padding:calc(env(safe-area-inset-top) + 20px) 18px 40px;
+    box-shadow:-4px 0 24px rgba(0,0,0,.15);
+  }
+  .toc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .toc-head b{font-size:17px}
+  .toc-close{background:none;border:none;font-size:24px;color:var(--ink-3);cursor:pointer;line-height:1}
+  .toc-panel a{
+    display:block;padding:11px 12px;margin-bottom:5px;border-radius:10px;
+    color:var(--ink);text-decoration:none;font-size:14.5px;border-left:3px solid transparent;
+  }
+  .toc-panel a:active,.toc-panel a:hover{background:var(--brand-l);border-left-color:var(--brand);color:var(--brand-d)}
+  .toc-panel a span{color:var(--ink-3);font-size:12px;margin-right:8px}
+  /* 主体 */
+  main{max-width:820px;margin:0 auto;padding:16px 14px calc(env(safe-area-inset-bottom) + 60px)}
+  .lead{
+    background:var(--card);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow);
+    margin-bottom:16px;border-top:4px solid var(--brand);
+  }
+  .lead b{color:var(--brand-d)}
+  section{
+    background:var(--card);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);
+    margin-bottom:16px;scroll-margin-top:80px;
+  }
+  h2{
+    font-size:19px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:9px;color:var(--ink);
+  }
+  h2 .n{
+    background:var(--brand);color:#fff;width:26px;height:26px;border-radius:8px;
+    display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex:none;
+  }
+  h3{font-size:16px;margin:20px 0 8px;color:var(--brand-d)}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:5px 0}
+  /* 表格 */
+  .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:10px 0;border:1px solid var(--line);border-radius:10px}
+  table{border-collapse:collapse;width:100%;min-width:440px;font-size:14px}
+  th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--brand-l);color:var(--brand-d);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  /* 提示框 */
+  .note,.warn{
+    border-radius:10px;padding:11px 13px;margin:12px 0;font-size:14px;line-height:1.65;
+  }
+  .note{background:var(--info-bg);border-left:4px solid var(--info);color:#1b4d80}
+  .warn{background:var(--warn-bg);border-left:4px solid var(--warn);color:#8a5a06}
+  .note b,.warn b{font-weight:700}
+  /* 流程块 */
+  .flow{
+    background:#f7faf8;border:1px dashed var(--line);border-radius:10px;padding:13px;margin:12px 0;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.9;
+    white-space:pre-wrap;word-break:break-word;color:var(--ink-2);
+  }
+  code{background:#eef4f1;padding:1px 5px;border-radius:5px;font-size:.9em;color:var(--brand-d)}
+  /* FAQ */
+  details{border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden}
+  details[open]{border-color:var(--brand)}
+  summary{
+    cursor:pointer;padding:12px 14px;font-weight:600;font-size:15px;list-style:none;
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+  }
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"＋";color:var(--brand);font-size:18px;flex:none}
+  details[open] summary::after{content:"－"}
+  details .ans{padding:0 14px 12px;color:var(--ink-2);font-size:14.5px}
+  /* 返回顶部 */
+  #top{
+    position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom) + 20px);z-index:40;
+    width:44px;height:44px;border-radius:50%;background:var(--brand);color:#fff;border:none;
+    font-size:20px;box-shadow:0 4px 14px rgba(15,157,115,.4);cursor:pointer;display:none;
+  }
+  footer{text-align:center;color:var(--ink-3);font-size:12px;padding:10px 0 4px}
+  @media(min-width:600px){main{padding-left:24px;padding-right:24px}header h1{font-size:20px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="top">
+    <div>
+      <h1>任务管理系统 · 使用帮助</h1>
+      <span class="badge">v0.16.0</span>
+    </div>
+    <button class="menu-btn" id="menuBtn">目录 ☰</button>
+  </div>
+  <p>收到文件 → 登记事件 → 拆解任务 → 分头办理 → 打印归档</p>
+</header>
+
+<div id="toc">
+  <div class="toc-panel">
+    <div class="toc-head"><b>目录</b><button class="toc-close" id="tocClose">×</button></div>
+    <a href="#s1"><span>01</span>快速开始</a>
+    <a href="#s2"><span>02</span>界面与角色</a>
+    <a href="#s3"><span>03</span>核心概念：事件·任务·阶段</a>
+    <a href="#s4"><span>04</span>任务台账（首页）</a>
+    <a href="#s5"><span>05</span>任务办理</a>
+    <a href="#s6"><span>06</span>事件登记</a>
+    <a href="#s7"><span>07</span>发文登记</a>
+    <a href="#s8"><span>08</span>资产管理</a>
+    <a href="#s9"><span>09</span>档案库</a>
+    <a href="#s10"><span>10</span>周期任务定义</a>
+    <a href="#s11"><span>11</span>打印中心</a>
+    <a href="#s12"><span>12</span>后台管理</a>
+    <a href="#s13"><span>13</span>个人设置</a>
+    <a href="#s14"><span>14</span>常见问题</a>
+  </div>
+</div>
+
+<main>
+
+<div class="lead">
+  这份帮助面向<b>第一次使用本系统</b>的同事。系统定位是<b>公文督办 + 任务台账 + 打印归档</b>，
+  记住一条主线就能上手：<b>收到文件 → 登记成事件 → 拆解成任务 → 分头办理 → 打印归档</b>。
+  点右上角「目录」可快速跳到任意章节。
+</div>
+
+<!-- 1 -->
+<section id="s1">
+  <h2><span class="n">1</span>快速开始</h2>
+  <h3>登录</h3>
+  <ul>
+    <li><b>账号</b>：院内账号 / 工号（无需注册，由信息科统一开通）</li>
+    <li><b>密码</b>：信息科发的初始密码；点眼睛图标可显示/隐藏</li>
+    <li>忘记密码或账号问题，<b>联系信息科重置</b></li>
+  </ul>
+  <div class="warn">内部系统，账号仅限本人使用，操作全程留痕，请勿借用他人账号。</div>
+
+  <h3>首次进来，先看左侧菜单</h3>
+  <div class="tw"><table>
+    <tr><th>菜单</th><th>作用</th></tr>
+    <tr><td>任务台账 / 工作台</td><td>系统首页，看任务、办任务</td></tr>
+    <tr><td>事件登记</td><td>把收到的文件登记成事件，再拆解成任务</td></tr>
+    <tr><td>发文登记</td><td>本科室发出的文件在这里登记</td></tr>
+    <tr><td>资产管理</td><td>资产台账、出入库、维修、报废</td></tr>
+    <tr><td>档案库</td><td>查档、下载归档文件</td></tr>
+    <tr><td>周期任务定义</td><td>设置每月/每季重复的任务</td></tr>
+    <tr><td>打印中心</td><td>打印清单、汇总表、专题册</td></tr>
+    <tr><td>后台管理</td><td>人员、字典、权限、系统运维（管理员/特权用户）</td></tr>
+  </table></div>
+  <div class="note">💡 <b>看不到某个菜单？</b> 不是坏了，是没给你开这个模块。联系管理员在「后台管理 → 模块授权」里开通。</div>
+
+  <h3>一条最典型的完整流程</h3>
+  <ol>
+    <li><b>事件登记</b> → 新增事件：填标题、文号、时限，上传原件，保存并去拆解</li>
+    <li><b>拆解任务</b>：拆成几条任务，指定办理科室和时限</li>
+    <li><b>办理科室</b>在任务台账点进去 → 开始办理 → 填阶段、传材料 → 提交审核</li>
+    <li><b>审核方</b>审核通过 → 办结；发现问题可退回</li>
+    <li><b>归档</b> → 在打印中心打印清单/专题册，在档案库查档</li>
+  </ol>
+</section>
+
+<!-- 2 -->
+<section id="s2">
+  <h2><span class="n">2</span>界面与角色</h2>
+  <h3>界面布局</h3>
+  <ul>
+    <li><b>左侧栏</b>：主导航 + 待办提醒（在办/三日内到期/已逾期）+ 当前登录 + 主题切换</li>
+    <li><b>主区域</b>：当前模块内容，顶部有新增、打印、导出等操作按钮</li>
+    <li><b>顶部消息条</b>：有"待接收发文"等提醒时以醒目颜色提示</li>
+  </ul>
+  <h3>三种角色</h3>
+  <div class="tw"><table>
+    <tr><th>角色</th><th>能做什么</th></tr>
+    <tr><td>管理员</td><td>全部功能，含后台管理、模块授权、用户与权限、系统运维</td></tr>
+    <tr><td>特权用户</td><td>大部分业务功能 + 后台里被单独授权的部分模块</td></tr>
+    <tr><td>普通用户</td><td>只在被授权模块内，按科室和职责办理任务</td></tr>
+  </table></div>
+  <h3>权限的两个层次</h3>
+  <ol>
+    <li><b>模块授权</b>：决定能看到哪些菜单，由管理员按科室/人员开通</li>
+    <li><b>数据范围</b>：普通用户通常只看本科室相关 + 本人负责/授权数据；管理员看全院</li>
+  </ol>
+  <div class="note">💡 <b>责任科室</b>对任务结果负责（牵头、催办、审核、归档）；<b>办理科室</b>具体干活、传材料、提交审核。一条任务两者可能相同，也可能不同。</div>
+</section>
+
+<!-- 3 -->
+<section id="s3">
+  <h2><span class="n">3</span>核心概念：事件·任务·阶段</h2>
+  <p>理解这三个词，整个系统就通了：</p>
+  <div class="flow">事件（一份收文/一件事）
+ │  例：关于开展2026年度医保基金自查的通知
+ │
+ ├─拆解→ 任务A（责任:医保办 办理:医保办）→ 若干办理阶段
+ ├─拆解→ 任务B（责任:医保办 办理:财务科）→ 若干办理阶段
+ └─拆解→ 任务C（责任:医保办 办理:信息科）→ 若干办理阶段</div>
+  <ul>
+    <li><b>事件</b>：一份需要落实的文件，登记时存原件、文号、时限、密级、专题</li>
+    <li><b>任务</b>：事件拆出的可执行单元，是办理和考核的最小单位</li>
+    <li><b>阶段</b>：任务内部的步骤（如"收集→汇总→上报"），可按类型自动铺好</li>
+    <li><b>办理记录/佐证材料</b>：每步办了什么、传了什么附件，都会留痕并打印在详情单里</li>
+  </ul>
+</section>
+
+<!-- 4 -->
+<section id="s4">
+  <h2><span class="n">4</span>任务台账（首页）</h2>
+  <h3>顶部数据条（点数字可快速筛选）</h3>
+  <div class="tw"><table>
+    <tr><th>指标</th><th>含义</th></tr>
+    <tr><td>总任务</td><td>当前范围内全部任务</td></tr>
+    <tr><td>在办</td><td>未开始/进行中/待审核/整改中/暂搁置（挂起也算在办）</td></tr>
+    <tr><td>三日内到期</td><td>快到期、要盯一下的</td></tr>
+    <tr><td>已逾期</td><td>超时仍未办结的</td></tr>
+    <tr><td>已完成未归档</td><td>已办结或已判定无需整改、等归档的</td></tr>
+    <tr><td>已归档</td><td>已闭环的（默认不在列表显示，点这里单独查）</td></tr>
+  </table></div>
+  <h3>需要关注</h3>
+  <p>按你的角色自动显示（与上方筛选无关）：领导/管理员看全院事项+待审；督办看本科室；办理人看"待我办"+本科室逾期/临期/暂搁置。"待我办"只列真正该你动手的。</p>
+  <h3>筛选与查询</h3>
+  <ul>
+    <li><b>年份 / 状态 / 科室 / 责任人 / 视图</b>：组合筛选</li>
+    <li><b>关键词</b>：搜任务名称/编号/科室/责任人</li>
+    <li>点「查询」执行，「重置」清空</li>
+  </ul>
+  <h3>工作按钮</h3>
+  <p>「打印清单」按当前条件生成清单；「导出 Excel」导出结果；「新增事件」快捷进入事件登记。</p>
+  <div class="note">💡 已归档任务默认不在列表里。想看归档任务，在"状态"里选「已归档」。</div>
+</section>
+
+<!-- 5 -->
+<section id="s5">
+  <h2><span class="n">5</span>任务办理</h2>
+  <h3>任务状态与流转（10 态）</h3>
+  <div class="tw"><table>
+    <tr><th>状态</th><th>含义</th><th>下一步谁能做</th></tr>
+    <tr><td>未开始</td><td>刚拆解出来</td><td>办理科室：开始办理 / 拒收</td></tr>
+    <tr><td>进行中</td><td>办理科室已接手</td><td>办理科室：提交审核</td></tr>
+    <tr><td>待审核</td><td>材料已交，等审核</td><td>审核方：通过 / 退回</td></tr>
+    <tr><td>已办结</td><td>审核通过</td><td>责任科室归档，或发现问题派生整改</td></tr>
+    <tr><td>整改中</td><td>办结后发现问题</td><td>复查归档 / 暂搁置 / 无需整改</td></tr>
+    <tr><td>暂搁置</td><td>主动挂起</td><td>恢复整改 / 无需整改</td></tr>
+    <tr><td>无需整改</td><td>判定不用改，等归档</td><td>归档</td></tr>
+    <tr><td>已退回</td><td>办理科室拒收</td><td>责任科室：重新提交</td></tr>
+    <tr><td>重新提交</td><td>责任科室重提后</td><td>回到未开始，办理科室再办</td></tr>
+    <tr><td>已归档</td><td>闭环、只读</td><td>无操作（终态）</td></tr>
+  </table></div>
+  <div class="flow">未开始 ─开始办理→ 进行中 ─提交审核→ 待审核
+  │                                  │
+  └拒收→ 已退回 ─重新提交→ 未开始      ├通过→ 已办结
+                                      └退回→ 进行中
+
+已办结 ─发现问题→ 整改中 ─复查通过→ 已归档
+   │                  ├暂搁置 ─恢复整改→ 整改中
+   └直接归档→ 已归档    └无需整改→ 无需整改 ─归档→ 已归档</div>
+  <div class="note">💡 <b>审核模式</b>：后台可设"自审"（本科室可跳过审核直接办结）或"严格审核"（仅相关科室督办可审、不能自审、多科室需会签）。</div>
+
+  <h3>详情页各区域</h3>
+  <ul>
+    <li><b>基本信息</b>：编号、标题、责任/办理科室、时限、密级、状态</li>
+    <li><b>办理阶段</b>：每步填"办了什么"并确认完成</li>
+    <li><b>佐证材料</b>：材料项可设"必交"，办结前以真实上传附件为准检查；可上传/预览/下载/打包下载(zip)</li>
+    <li><b>办理记录</b>：每步操作留痕，打印在详情单里</li>
+    <li><b>办理操作</b>：按当前状态和你的角色显示你能点的按钮</li>
+  </ul>
+  <h3>常见操作按钮</h3>
+  <div class="tw"><table>
+    <tr><th>按钮</th><th>作用</th></tr>
+    <tr><td>开始办理 / 拒收</td><td>办理科室接手，或退回责任科室（填理由）</td></tr>
+    <tr><td>提交审核 / 退回</td><td>办完交审核；审核不通过填原因退回</td></tr>
+    <tr><td>审核通过并办结</td><td>审核方通过</td></tr>
+    <tr><td>直接办结</td><td>自审模式下跳过审核</td></tr>
+    <tr><td>催办</td><td>责任科室督促办理，记录次数</td></tr>
+    <tr><td>暂搁置 / 恢复整改</td><td>整改中挂起 / 恢复</td></tr>
+    <tr><td>判定无需整改</td><td>填依据，之后可归档</td></tr>
+    <tr><td>归档闭环 / 强制归档</td><td>归档；强制归档为管理员专用、留痕</td></tr>
+    <tr><td>创建整改任务</td><td>从当前任务派生整改任务</td></tr>
+  </table></div>
+  <div class="note">💡 阶段可"按任务类型铺阶段"一次生成整套，也可"新增单个阶段"。选中类型步骤会自动带出名称、承办科室、责任人、交付物，时限按下达日+预计天数推算。</div>
+</section>
+
+<!-- 6 -->
+<section id="s6">
+  <h2><span class="n">6</span>事件登记</h2>
+  <h3>什么时候用</h3>
+  <p>收到一份需要落实的文件/事项，先在这里登记，再拆解成任务。</p>
+  <h3>新增事件（主要字段）</h3>
+  <div class="tw"><table>
+    <tr><th>字段</th><th>说明</th></tr>
+    <tr><td>事件标题 *</td><td>必填</td></tr>
+    <tr><td>文号 / 事件单位 / 收文日期</td><td>文件信息，收文日期默认今天</td></tr>
+    <tr><td>要求上报时限</td><td>总体时限，拆解任务不填时限时沿用</td></tr>
+    <tr><td>密级 / 紧急 / 重要</td><td>影响配色排序：重要=黄底，紧急=红底</td></tr>
+    <tr><td>专题</td><td>同一工作线选同一个；没有就"＋ 新建专题…"现场建档，用于打印专题册</td></tr>
+    <tr><td>督办层级 / 督办人</td><td>如"院办督办"</td></tr>
+    <tr><td>事件要求摘要</td><td>简述要办什么，方便拆解</td></tr>
+    <tr><td>私密事件 / 指定可见用户</td><td>仅本人和指定用户可见（管理员全局可见），任务继承</td></tr>
+    <tr><td>原件 / 附件</td><td>上传扫描件存档</td></tr>
+  </table></div>
+  <div class="note">💡 <b>从待接收发文带入</b>：若文件是别的科室通过"发文登记"发来的，表单顶部下拉选一条，自动带入标题、文号、单位、时限、摘要和附件，不用重复敲。不选就是纯手工登记。填完点「保存并去拆解」。</div>
+  <h3>拆解任务</h3>
+  <p>在事件详情页用"继续拆解"表单，<b>一行一项任务</b>：填任务内容、指定责任科室/办理科室/责任人、完成时限（不填沿用事件时限）、可加交付物，点「提交拆解结果」。已拆解的任务项可修改或删除。</p>
+</section>
+
+<!-- 7 -->
+<section id="s7">
+  <h2><span class="n">7</span>发文登记</h2>
+  <h3>什么时候用</h3>
+  <p>本科室<b>发出</b>文件给其他科室时在这里登记，跟踪各科室是否已接收、落实。</p>
+  <h3>新增发文</h3>
+  <p>「发文登记 → + 新增发文」，登记标题、文号、发文/接收科室、发文日期、要求时限、附件等。</p>
+  <h3>接收状态与催收</h3>
+  <ul>
+    <li>列表显示每条发文"N 个接收科室未接收"</li>
+    <li>详情页看各科室接收状态（已接收绿点、未接收橙点）</li>
+    <li>未接收科室带「催收」按钮（发文方/管理员可见），催收只留痕、不改状态</li>
+  </ul>
+  <h3>接收方怎么落实</h3>
+  <p>接收科室在「事件登记 → 新增事件 → 从待接收发文带入」选中这份发文，一键生成事件并复制附件，再拆解任务，发文方就能看到"已接收"。</p>
+  <div class="note">💡 待接收发文会在顶部消息条以浅红提示，提醒你还有活没干。</div>
+</section>
+
+<!-- 8 -->
+<section id="s8">
+  <h2><span class="n">8</span>资产管理</h2>
+  <div class="note">💡 核心设计：<b>单据是账，状态是快照</b>。资产状态由单据推导，不要手工改状态。</div>
+  <h3>四个视图</h3>
+  <div class="tw"><table>
+    <tr><th>视图</th><th>作用</th></tr>
+    <tr><td>资产总览</td><td>全部资产清单和 KPI（维修中、待报废等）</td></tr>
+    <tr><td>出入库</td><td>采购入库、领用出库、借用、归还等单据流水</td></tr>
+    <tr><td>维修</td><td>送修、维修完成、验收</td></tr>
+    <tr><td>报废</td><td>报废申请、审批、处置</td></tr>
+  </table></div>
+  <h3>两种角色</h3>
+  <ul>
+    <li><b>仓库科室</b>（后台配置，如"物资仓库"）：建档、入库出库、确认申领、审批报废、维修验收</li>
+    <li><b>普通业务科室</b>：只能申领、报修、报废申请；且只能申领仓库名下"闲置"资产</li>
+  </ul>
+  <h3>常用操作</h3>
+  <ul>
+    <li><b>建档</b>：仓库登记新资产</li>
+    <li><b>入库/出库</b>：仓库在"出入库"页登记，一单可多台</li>
+    <li><b>申领</b>：普通科室选领用/借用，提交后落"待确认"，仓库督办确认后资产才转来</li>
+    <li><b>送修/报废</b>：普通科室可对本科室资产发起；报废需仓库督办审批</li>
+    <li><b>详情</b>：点资产行打开右侧抽屉，看履历、单据、日志</li>
+  </ul>
+  <h3>导入导出与打印</h3>
+  <p>在资产总览的"资产清单"面板头：<b>导出 Excel</b>（当前筛选台账）、<b>导入 Excel</b>（批量导入自动生成采购入库单，先用"导入模板"下载标准格式）、<b>打印报表</b>（A4 横向，签字栏逐页显示）。</p>
+</section>
+
+<!-- 9 -->
+<section id="s9">
+  <h2><span class="n">9</span>档案库</h2>
+  <p>任务归档后，相关归档材料和事件原件在这里集中查询。</p>
+  <ul>
+    <li>按<b>年份、类型</b>等条件筛选，点「查档」</li>
+    <li>结果可<b>预览</b>和<b>下载</b>，顶部显示档案总占用</li>
+    <li>有「去事件登记」快捷入口</li>
+  </ul>
+  <div class="note">💡 归档任务默认不在台账列表显示，查历史材料来这里。</div>
+</section>
+
+<!-- 10 -->
+<section id="s10">
+  <h2><span class="n">10</span>周期任务定义</h2>
+  <p>按月自查、按季上报这类<b>重复任务</b>，只维护一条定义，到期自动生成当期任务，不用每月手工建。</p>
+  <h3>新增定义</h3>
+  <ul>
+    <li>名称、任务类型（选了每期自动铺整套阶段）</li>
+    <li>重复周期：不重复 / 每日 / 每周 / 每月 / 每季 / 每半年 / 每年</li>
+    <li>周期内第几天生成（如每月 1 日；选"每日"时此项不生效）</li>
+    <li>办理阶段模板（选填，每行"阶段名｜承办科室｜天数"，末步对齐完成时限）</li>
+  </ul>
+  <p>点「保存并生成任务」。</p>
+  <h3>管理</h3>
+  <ul>
+    <li>「立即补生成到期任务」手动触发一次</li>
+    <li>每条定义可打印清单、编辑；启用/停用仅管理员可操作（停用可勾选删除其生成的非完成/归档任务，谨慎）</li>
+  </ul>
+</section>
+
+<!-- 11 -->
+<section id="s11">
+  <h2><span class="n">11</span>打印中心</h2>
+  <p>把任务和事件按不同口径整理成可打印的清单/册子。先按条件查询，确认无误再打印或导出。</p>
+  <h3>5 种查询模式</h3>
+  <div class="tw"><table>
+    <tr><th>模式</th><th>用途</th></tr>
+    <tr><td>年度台账</td><td>按年份/科室/状态/关键词筛任务</td></tr>
+    <tr><td>按事件</td><td>选一个事件，打印其任务清单</td></tr>
+    <tr><td>按周期任务</td><td>选一个周期定义，打印其任务清单</td></tr>
+    <tr><td>按专题</td><td>选专题，把事件连同任务打成专题册</td></tr>
+    <tr><td>按科室/个人汇总</td><td>科室折叠+人员多选，勾选后打印已选择</td></tr>
+  </table></div>
+  <h3>打印与导出</h3>
+  <p>打印清单 / 打印专题册 / 打印汇总表 / 导出 Excel；也可点进单条任务打印详情单、打印事件表单。</p>
+  <div class="note">💡 打印稿用于纸质留档/签字，A4 版式（资产报表横向）。打印前在浏览器预览里确认纸张方向和缩放。</div>
+</section>
+
+<!-- 12 -->
+<section id="s12">
+  <h2><span class="n">12</span>后台管理（管理员/特权用户）</h2>
+  <p>左侧「后台管理」进去，顶部一排标签（能看到哪些取决于后台权限）：</p>
+  <div class="tw"><table>
+    <tr><th>标签</th><th>作用</th></tr>
+    <tr><td>概况</td><td>系统整体情况一览</td></tr>
+    <tr><td>人员与科室</td><td>管理人员、科室（停用科室前先清空在职人员）</td></tr>
+    <tr><td>字典维护</td><td>维护密级、紧急程度、事件专题等选项；专题改名可"同步历史"</td></tr>
+    <tr><td>任务类型</td><td>维护任务类型及其固定办理阶段</td></tr>
+    <tr><td>系统运维</td><td>备份/还原、代码升级、系统设置</td></tr>
+    <tr><td>操作日志</td><td>全站审计痕迹（只读）</td></tr>
+    <tr><td>AI 密钥</td><td>管理 MCP / AI 助手密钥</td></tr>
+    <tr><td>模块授权</td><td>管理员专用：按科室/人员开通 7 个业务模块</td></tr>
+    <tr><td>用户与权限</td><td>管理员专用：建账号、分配角色和后台权限</td></tr>
+  </table></div>
+  <div class="warn">⚠️ 后台改动会影响全院数据，请谨慎操作。</div>
+</section>
+
+<!-- 13 -->
+<section id="s13">
+  <h2><span class="n">13</span>个人设置</h2>
+  <h3>切换主题</h3>
+  <p>左下角"主题"下拉，四种：简约（米白）、深色护眼、医疗青绿、清爽工作台。选择后立即生效并被记住。</p>
+  <h3>AI 助手密钥</h3>
+  <p>左下角「AI 助手密钥 →」：管理供桌面工作台/AI 程序调用系统数据的密钥，普通用户一般用不到。</p>
+</section>
+
+<!-- 14 -->
+<section id="s14">
+  <h2><span class="n">14</span>常见问题</h2>
+  <details><summary>左侧菜单少了很多，是不是坏了？</summary><div class="ans">不是。菜单按模块授权显示，没开通的看不到。找管理员在「后台管理 → 模块授权」开通。</div></details>
+  <details><summary>首页任务突然变少了？</summary><div class="ans">检查筛选条件——默认"全部状态（不含归档）"，归档的不显示；"年份"和"视图"也影响。看归档任务就把状态选「已归档」。</div></details>
+  <details><summary>点"提交审核"后没我的事了，是不是卡住了？</summary><div class="ans">提交后任务到审核方手里，你这边显示"待审核"。等审核方处理，或被退回后再继续。</div></details>
+  <details><summary>办结时提示缺少必交材料？</summary><div class="ans">系统以真实上传的附件为准检查必交项，手工"标记已交"不算。请先上传附件。特殊情况联系管理员用"强制归档"（留痕）。</div></details>
+  <details><summary>任务显示"该任务由 X 科室办理，您不能开始办理"？</summary><div class="ans">说明你不是办理科室。办理操作只有办理科室能做；责任/配合科室是审核方，只能看状态或在提交审核后审核。</div></details>
+  <details><summary>打印出来排版不对/有空白页？</summary><div class="ans">在浏览器打印预览里检查纸张方向（资产报表要横向）、缩放比例，关掉"页眉页脚"，再缩到合适大小。</div></details>
+  <details><summary>顶部一直提示"待接收发文"？</summary><div class="ans">有发文科室发来的文件还没登记成事件。到「事件登记 → 新增事件 → 从待接收发文带入」处理掉即可。</div></details>
+  <details><summary>改了密码后登录不上？</summary><div class="ans">确认用的是新密码；仍不行联系信息科重置。</div></details>
+</section>
+
+<footer>任务管理系统 · 使用帮助 · 对应系统 v0.16.0<br>界面可能因权限和版本略有差异，未覆盖的情况请联系信息科或管理员</footer>
+
+</main>
+
+<button id="top" aria-label="返回顶部">↑</button>
+
+<script>
+  var toc=document.getElementById('toc');
+  document.getElementById('menuBtn').onclick=function(){toc.classList.add('open')};
+  document.getElementById('tocClose').onclick=function(){toc.classList.remove('open')};
+  toc.addEventListener('click',function(e){if(e.target===toc)toc.classList.remove('open')});
+  toc.querySelectorAll('a').forEach(function(a){a.onclick=function(){toc.classList.remove('open')}});
+  var top=document.getElementById('top');
+  window.addEventListener('scroll',function(){top.style.display=window.scrollY>300?'block':'none'});
+  top.onclick=function(){window.scrollTo({top:0,behavior:'smooth'})};
+</script>
+</body>
+</html>

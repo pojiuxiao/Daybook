@@ -6,6 +6,17 @@
 .env
 .env.local
 
+# ---- 已取消的序列号激活组件（2026-12-25 起完全开放：本地保留，不入库、不入包）----
+activation_core/
+pc_adapter/
+keys/
+deploy/issue_license.py
+# ---- 激活签发私钥与本机激活状态（私钥只在发码端，绝不入库/入包）----
+keys/*/private.pem
+.activation/
+*.lic
+*.fp.json
+
 # ---- MCP 增值模块：源码不进公开仓库，独立发包 ----
 # 2026-11-28 大杨拍板：主程序免费开源，MCP 作为增值单独售卖。
 # 整个 mcp/ 目录从版本库移除（本地保留）；证书私钥更要绝不入库。

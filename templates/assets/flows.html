@@ -40,7 +40,7 @@
           <th style="width:84px" class="hide-md">经办人</th>
           <th style="width:104px">日期</th>
           <th style="width:88px">状态</th>
-          <th style="width:130px">操作</th>
+          <th style="width:176px">操作</th>
         </tr>
       </thead>
       <tbody id="flowRows">
@@ -60,6 +60,7 @@
           <td class="mono">{{ r.date.strftime('%Y-%m-%d') if r.date else '—' }}</td>
           <td>{{ pill(r.status, r.status_label) }}</td>
           <td class="nowrap">
+            {% if can_print_voucher %}<a class="mini-btn" href="/assets/doc/flow/{{ r.id }}" target="_blank" rel="noopener" title="打印该笔单据（手签用）">打印</a>{% endif %}
             {% if r.can_confirm %}
             <form method="post" action="/assets/flows/{{ r.id }}/confirm?next=/assets/flows" class="inline">
               <button class="mini-btn primary" type="submit">确认</button>

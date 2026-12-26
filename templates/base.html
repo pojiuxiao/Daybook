@@ -125,6 +125,9 @@
       {% if can_use(request, 'assets') %}
       <a href="/assets" class="{{ 'active' if path.startswith('/assets') else '' }}">资产管理</a>
       {% endif %}
+      {% if can_use(request, 'suppliers') %}
+      <a href="/suppliers" class="{{ 'active' if path.startswith('/suppliers') else '' }}">外派任务</a>
+      {% endif %}
       {% if can_use(request, 'archive') %}
       <a href="/archive" class="{{ 'active' if path.startswith('/archive') else '' }}">档案库</a>
       {% endif %}

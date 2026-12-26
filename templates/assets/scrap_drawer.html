@@ -8,7 +8,10 @@
       <span class="drawer-cat">{{ asset.code if asset else '—' }}</span>
     </div>
   </div>
-  <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+  <div class="drawer-head-tools">
+    {% if can_print_voucher %}<a class="icon-print" href="/assets/doc/scrap/{{ row.id }}" target="_blank" rel="noopener" title="打印报废申请单（手签用）">{{ i('printer', 14) }}<span>打印单据</span></a>{% endif %}
+    <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+  </div>
 </div>
 
 {% if row.status == 'pending' and can_approve_scrap %}

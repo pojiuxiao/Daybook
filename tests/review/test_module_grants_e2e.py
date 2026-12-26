@@ -130,10 +130,13 @@ check("右栏渲染本科室人员", "grant-staff-row" in html and "李督办" i
 check("科室行有授权按钮", 'data-scope="dept"' in html)
 check("人员行有授权按钮", 'data-scope="staff"' in html)
 check("弹窗模块清单含资产/发文", "资产管理" in html and "发文登记" in html)
-check("弹窗含全站 7 个模块",
+# 2026-12-23：侧栏第 8 项改名「外派任务」，字面「供应商管理」不再出现在页面里；
+# 弹窗模块清单是 tojson（中文转 \uXXXX），改用 ASCII 模块 code 判断第 8 个模块。
+check("弹窗含全站 8 个模块",
       all(lbl in html for lbl in ("任务台账", "事件登记", "发文登记", "资产管理",
-                                  "档案库", "周期任务定义", "打印中心")))
-check("模块总数 = 7", "var TOTAL = 7" in html)
+                                  "档案库", "周期任务定义", "打印中心"))
+      and '"suppliers"' in html and "外派任务" in html)
+check("模块总数 = 8", "var TOTAL = 8" in html)
 check("科室授权状态随库",
       bool(re.search(r'data-key="信息科"\s+data-title="科室：信息科"\s+data-modules="assets"', html)))
 check("未授权科室按钮为空",

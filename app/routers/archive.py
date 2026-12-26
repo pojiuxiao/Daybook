@@ -18,9 +18,22 @@ from app.database import get_db
 from app.models import DocFile, IncomingDoc
 from app.qparams import qint
 from app.services import archive
+from app.services import task_service as svc
 from app.templating import templates
 
 router = APIRouter(tags=["archive"], dependencies=[Depends(require_module("archive"))])
+
+
+def _viewer(request: Request) -> dict:
+    return getattr(request.state, "user", None) or {}
+
+
+def _deny_private() -> RedirectResponse:
+    return RedirectResponse(
+        "/archive?err="
+        + quote("文件不存在，或者它属于私密事件，您没有查看权限。"),
+        status_code=303,
+    )
 
 KINDS = {
     "image": ("图片", [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic"]),
@@ -80,23 +93,38 @@ def archive_home(
     else:
         q = q.order_by(DocFile.id.desc())
 
-    rows = q.all()
-    stats = archive.archive_stats(db)
-
-    # 还有哪些事件一个字都没挂
-    with_files = {r[0] for r in db.query(DocFile.doc_id).distinct().all()}
-    empty_docs = [
+    # 私密事件（R-13，2026-12-22 安全整改）：仅登记人 + 指定用户 + 管理员可见。
+    # 档案库、统计卡、年度下拉、「未挂原件」清单全部同一口径，否则私密事件的
+    # 文件名/标题/数量会从这里漏出去，附件也能靠枚举 fid 直接下载。
+    viewer = _viewer(request)
+    visible_docs = [
         d
-        for d in db.query(IncomingDoc).order_by(IncomingDoc.received_date.desc().nullslast()).all()
-        if d.id not in with_files
+        for d in db.query(IncomingDoc)
+        .order_by(IncomingDoc.received_date.desc().nullslast(), IncomingDoc.id.desc())
+        .all()
+        if svc.can_view_doc(viewer, d)
     ]
+    visible_ids = {d.id for d in visible_docs}
+
+    rows = [(f, d) for f, d in q.all() if d.id in visible_ids]
+    stats = archive.archive_stats(db, visible_ids)
+
+    # 还有哪些事件一个字都没挂（只在可见事件里算）
+    with_files = (
+        {
+            r[0]
+            for r in db.query(DocFile.doc_id)
+            .filter(DocFile.doc_id.in_(visible_ids))
+            .distinct()
+            .all()
+        }
+        if visible_ids
+        else set()
+    )
+    empty_docs = [d for d in visible_docs if d.id not in with_files]
 
     years = sorted(
-        {
-            d.received_date.year
-            for d in db.query(IncomingDoc).all()
-            if d.received_date
-        },
+        {d.received_date.year for d in visible_docs if d.received_date},
         reverse=True,
     ) or [date.today().year]
 
@@ -121,11 +149,20 @@ def archive_home(
 
 
 @router.get("/archive/{fid}")
-def archive_file(fid: int, mode: str = "download", db: Session = Depends(get_db)):
-    """档案库直接读原文件。"""
+def archive_file(
+    fid: int,
+    request: Request,
+    mode: str = "download",
+    db: Session = Depends(get_db),
+):
+    """档案库直接读原文件。私密事件的附件要过可见性闸（R-13）。"""
     rec = db.get(DocFile, fid)
     if not rec:
         return RedirectResponse("/archive", status_code=303)
+
+    doc = db.get(IncomingDoc, rec.doc_id)
+    if not doc or not svc.can_view_doc(_viewer(request), doc):
+        return _deny_private()
 
     path = archive.abs_path(rec)
     if not path.exists():

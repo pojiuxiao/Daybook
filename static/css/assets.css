@@ -360,6 +360,12 @@ button.link.danger { color: var(--danger); }
 .asset-app .mini-btn:hover { border-color: var(--border-2); color: var(--ink); }
 .asset-app .mini-btn.primary { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 24%, transparent); font-weight: 600; }
 .asset-app .mini-btn.danger { color: var(--rust); background: var(--rust-soft); border-color: color-mix(in srgb, var(--rust) 24%, transparent); }
+.asset-app .mini-btn svg { vertical-align: -2px; margin-right: 2px; }
+/* 单据打印入口（2026-12-24）：维修/报废列表行尾打印图标 + 资产抽屉流转行「打印」 */
+.asset-app tbody td .row-print { color: var(--ink-3); margin-right: 7px; vertical-align: middle; }
+.asset-app tbody td .row-print:hover { color: var(--accent); }
+.asset-app .h-print { flex: none; font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.asset-app .h-print:hover { color: var(--accent); text-decoration: none; }
 .asset-app form.inline { display: inline-block; margin: 0; }
 
 /* 底栏 */
@@ -480,6 +486,14 @@ button.link.danger { color: var(--danger); }
   background: var(--card); color: var(--ink-3); display: grid; place-items: center;
 }
 .asset-app .icon-close:hover { color: var(--ink); border-color: var(--border-2); }
+/* 抽屉右上角：打印全流程档案 + 关闭 */
+.asset-app .drawer-head-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.asset-app .icon-print {
+  height: 28px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--card);
+  color: var(--ink-2); font-size: 11px; white-space: nowrap;
+}
+.asset-app .icon-print:hover { color: var(--ink); border-color: var(--border-2); text-decoration: none; }
 .asset-app .drawer-actions { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
 /* 抽屉里的「通过 / 验收」是 form 提交，别让它把按钮挤到第二行 */
 .asset-app .drawer-actions form { display: inline-flex; margin: 0; }

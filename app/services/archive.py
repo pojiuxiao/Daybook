@@ -320,16 +320,21 @@ def zip_doc_files(doc: IncomingDoc) -> tuple[BytesIO, str]:
 # ---------------------------------------------------------------- 档案库统计
 
 
-def archive_stats(db: Session) -> dict:
-    """档案库总览。"""
-    total_files = db.query(DocFile).count()
-    total_size = sum(f.size or 0 for f in db.query(DocFile).all())
-    docs_with_files = (
-        db.query(DocFile.doc_id).distinct().count()
-    )
+def archive_stats(db: Session, doc_ids: set[int] | None = None) -> dict:
+    """档案库总览。
+
+    doc_ids：可见事件 id 集合（R-13 私密事件口径）。传 None 表示不按可见性过滤
+    （后台等全局统计用）；档案库/事件登记页传当前用户的可见事件集合，
+    这样私密事件的附件数量与体积不会泄露给无权者。
+    """
+    q = db.query(DocFile)
+    if doc_ids is not None:
+        q = q.filter(DocFile.doc_id.in_(doc_ids))
+    files = q.all()
+    total_size = sum(f.size or 0 for f in files)
     return {
-        "files": total_files,
-        "docs": docs_with_files,
+        "files": len(files),
+        "docs": len({f.doc_id for f in files}),
         "size": total_size,
         "size_human": human_size(total_size),
     }

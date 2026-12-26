@@ -66,6 +66,10 @@ ALLOWED_TOP = {
     "tests",
     "deploy",
     "collab",
+    # 对外 API 文档：打包脚本把 docs/REST_API_v1.md 精确打进包（docs/ 其他内部文档不进包），
+    # 但升级白名单之前漏了 docs，网页升级会把它判成「拒绝（越界）」跳过 →
+    # 版本号和 API 路由都上去了，接口文档却没落盘。补齐，和发布包保持一致。
+    "docs",
 }
 # 允许被覆盖的根级单文件
 ALLOWED_ROOT_FILES = {
@@ -92,12 +96,16 @@ PROTECTED_TOP = {
     ".venv",
     ".git",
     ".workbuddy",
+    ".activation",
     ".env",
     "__pycache__",
 }
 # 通配保护的目录名（出现在任意层级都要跳过）
 PROTECTED_DIR_NAMES = {"__pycache__", ".git", ".venv", "node_modules"}
-PROTECTED_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite"}
+PROTECTED_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite", ".lic"}
+PROTECTED_NAMES = {"private.pem"}
+# 2026-12-25 取消激活功能：keys/ 下不再随包分发任何公钥或门禁配置
+ALLOWED_KEY_FILES = set()
 
 # 绝对不许被删的根级条目。
 # 注意：这里只放**数据/环境/致命入口**，不能把 app、templates 整个列进来 ——
@@ -105,7 +113,7 @@ PROTECTED_SUFFIXES = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite"}
 # 而 "app/main.py" 这种核心文件由 ALLOWED_ROOT_FILES 的根级规则 +
 # 目录级白名单共同把关，不靠这张表。
 NEVER_DELETE_TOP = (
-    {"data", ".venv", ".git", ".workbuddy", ".env", "__pycache__"}
+    {"data", ".venv", ".git", ".workbuddy", ".activation", ".env", "__pycache__"}
     | {"requirements.txt", "run.bat", "run_dev.bat", "init_db.bat", "setup.bat"}
 )
 
@@ -181,6 +189,8 @@ def _is_protected(rel: str) -> bool:
             return True
     name = parts[-1]
     low = name.lower()
+    if name in PROTECTED_NAMES or low.endswith(".fp.json"):
+        return True
     for suf in PROTECTED_SUFFIXES:
         if low.endswith(suf):
             return True
@@ -201,6 +211,8 @@ def _allowed_target(rel: str, for_delete: bool = False) -> bool:
         if for_delete:
             return parts[0] not in NEVER_DELETE_TOP
         return parts[0] in ALLOWED_ROOT_FILES
+    if parts[0] == "keys":
+        return rel in ALLOWED_KEY_FILES
     return parts[0] in ALLOWED_TOP
 
 
@@ -217,6 +229,8 @@ def _never_delete(rel: str) -> bool:
     if len(parts) >= 2 and parts[0] == "app" and parts[1] in {"__init__.py", "main.py", "config.py", "database.py"}:
         return True
     if len(parts) == 2 and parts[0] == "templates" and parts[1] == "base.html":
+        return True
+    if parts[0] in {"keys", "activation_core", "pc_adapter"}:
         return True
     return False
 

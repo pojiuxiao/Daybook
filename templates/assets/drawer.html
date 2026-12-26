@@ -8,7 +8,10 @@
       <span class="drawer-cat">{{ asset.category or '未分类' }}</span>
     </div>
   </div>
-  <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+  <div class="drawer-head-tools">
+    <a class="icon-print" href="/assets/{{ asset.id }}/print" target="_blank" rel="noopener" title="打印该资产全流程档案">{{ i('printer', 14) }}<span>打印</span></a>
+    <button class="icon-close" type="button" data-drawer-close aria-label="关闭详情">{{ i('close', 15) }}</button>
+  </div>
 </div>
 
 {% if can_operate %}
@@ -87,6 +90,7 @@
         {{ f.kind_label }}{% if f.items and f.items[0].party %} · {{ f.items[0].party }}{% endif %}
       </span>
       <span class="h-status">{{ pill(f.status, f.status_label) }}</span>
+      {% if can_print_voucher %}<a class="h-print" href="/assets/doc/flow/{{ f.id }}" target="_blank" rel="noopener" title="打印单据（手签用）">打印</a>{% endif %}
     </div>
     {% endfor %}
     {% else %}

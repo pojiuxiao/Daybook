@@ -17,6 +17,7 @@ from app.models import (
     Task,
     TaskAttachment,
     TaskDef,
+    TaskLink,
     TaskLog,
     TaskPhase,
 )
@@ -496,6 +497,23 @@ def change_status(
     if new_status == "archived" and force:
         # 强行归档是本轮唯一能绕过检查的动作，必须留下"是强行的"这条痕迹
         note = note or "强制归档（跳过完整性检查）"
+
+    # 供应商派单闸（2026-12-22）：有未验收的有效派单时，不许提交审核或直接办结。
+    # 放在状态机之外且不看 force/bypass_flow，避免从任一入口（网页/API/未来 MCP）绕过；
+    # 作废（void）与验收通过（done）都算已处理，不再拦。
+    if new_status in ("reviewing", "done"):
+        from app.models import Dispatch
+
+        pending = [
+            r[0] for r in db.query(Dispatch.code)
+            .filter(Dispatch.task_id == task.id, Dispatch.status.notin_(("done", "void")))
+            .order_by(Dispatch.id).all()
+        ]
+        if pending:
+            codes = "、".join(pending[:5]) + ("……" if len(pending) > 5 else "")
+            raise ValueError(
+                f"还有 {len(pending)} 张供应商派单未验收（{codes}），请先验收或作废后再提交审核。"
+            )
 
     old = task.status
     task.status = new_status
@@ -1252,6 +1270,61 @@ def task_detail(db: Session, task: Task) -> dict:
         "attachments": task.attachments,
         "files": task.files,
     }
+
+
+# ---------------------------------------------------------------- 任务内容关联（2026-12-25）
+
+
+def link_pair(a: int, b: int) -> tuple[int, int] | None:
+    """把两个任务 id 规范成无向边 (小, 大)；自己关联自己 / 非法 id 返回 None。"""
+    if not a or not b or a == b or a < 0 or b < 0:
+        return None
+    return (a, b) if a < b else (b, a)
+
+
+def linked_tasks(db: Session, task: Task, user: Optional[dict], vdept: str = "") -> list[dict]:
+    """与当前任务内容关联的任务列表（双向），逐条按可见性过滤，防私密泄露。"""
+    rows = (
+        db.query(TaskLink)
+        .filter(or_(TaskLink.task_id == task.id, TaskLink.related_id == task.id))
+        .order_by(TaskLink.id.desc())
+        .all()
+    )
+    out: list[dict] = []
+    cache: dict[int, Task] = {}
+    for r in rows:
+        oid = r.related_id if r.task_id == task.id else r.task_id
+        if oid == task.id:
+            continue
+        other = cache.get(oid)
+        if other is None:
+            other = db.get(Task, oid)
+            cache[oid] = other  # type: ignore[assignment]
+        if not other or not can_view_task(user, other, vdept):
+            continue
+        out.append({
+            "id": other.id,
+            "code": other.code,
+            "title": other.title,
+            "status_label": other.status_label,
+            "status_tone": other.status_tone,
+            "note": r.note or "",
+            "created_by": r.created_by or "",
+            "created_at": r.created_at,
+        })
+    return out
+
+
+def link_candidates(db: Session, task: Task, user: Optional[dict], vdept: str = "") -> list[dict]:
+    """可添加为关联的候选任务：当前用户可见、排除自身与已关联的任务。"""
+    taken = {r["id"] for r in linked_tasks(db, task, user, vdept)}
+    taken.add(task.id)
+    rows = db.query(Task).order_by(Task.id.desc()).all()
+    return [
+        {"id": t.id, "code": t.code, "title": t.title}
+        for t in rows
+        if t.id not in taken and can_view_task(user, t, vdept)
+    ]
 
 
 def add_attachments(db: Session, task: Task, names: list[str], required: bool = False) -> None:

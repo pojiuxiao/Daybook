@@ -52,9 +52,28 @@ MAX_AGE = 60 * 60 * 24 * 7  # 7 天
 # 使用标准库 hmac 实现防篡改签名 cookie，不引入第三方依赖。
 # 令牌格式： <payload_b64url>.<timestamp>.<signature_b64url>
 
+_EPHEMERAL_SECRET: str | None = None
+
+
 def _secret() -> str:
-    # 可用环境变量覆盖；未设置时用固定开发口令（内网系统，部署时应改环境变量）
-    return os.environ.get("SESSION_SECRET") or "task-system-dev-secret-change-me"
+    """会话签名密钥：优先取环境变量 SESSION_SECRET。
+
+    安全整改 R-15（2026-12-22）：原来未配置时退回写死的固定串
+    "task-system-dev-secret-change-me"——知道这串的人能伪造任意 uid 的会话。
+    现在改为：未配置时**每次启动随机生成一把**并打印警告（重启后旧会话失效），
+    生产环境请在 .env 配置固定的随机强值。
+    """
+    global _EPHEMERAL_SECRET
+    env = (os.environ.get("SESSION_SECRET") or "").strip()
+    if env:
+        return env
+    if _EPHEMERAL_SECRET is None:
+        _EPHEMERAL_SECRET = secrets.token_urlsafe(48)
+        print(
+            "[auth] 警告：未配置 SESSION_SECRET，已生成本次启动的临时随机密钥，"
+            "重启后所有登录会话失效；请在 .env 配置 SESSION_SECRET 后重启。"
+        )
+    return _EPHEMERAL_SECRET
 
 
 def _b64url(b: bytes) -> str:
@@ -293,13 +312,25 @@ def require_module(module: str):
     return dep
 
 
+DEFAULT_ADMIN_PASSWORD = "admin123"
+
+
+def default_password_admins(db: Session) -> list[str]:
+    """仍在用出厂默认口令（admin123）的启用管理员用户名（启动自检 R-14 用）。"""
+    out: list[str] = []
+    for u in db.query(User).filter_by(role="admin", active=True).all():
+        if verify_password(DEFAULT_ADMIN_PASSWORD, u.password_hash):
+            out.append(u.username)
+    return out
+
+
 def ensure_default_admin(db: Session) -> None:
     """无用户时建默认管理员（admin / admin123），并提示首次登录后改密。"""
     if db.query(User).count() == 0:
         db.add(
             User(
                 username="admin",
-                password_hash=hash_password("admin123"),
+                password_hash=hash_password(DEFAULT_ADMIN_PASSWORD),
                 display_name="系统管理员",
                 role="admin",
                 active=True,

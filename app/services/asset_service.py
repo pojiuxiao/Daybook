@@ -114,6 +114,15 @@ def can_approve(user) -> bool:
     return is_manager(user) or (is_store(user) and is_supervisor(user))
 
 
+def can_print_voucher(user) -> bool:
+    """单据打印（手签用）：只给资产仓库科室；管理员兜底。
+
+    2026-12-24 大杨定口径：申领/出入库/报修/报废单据由仓库打印供手签归档，
+    其它科室不显示「单据」导航与各处打印入口，直接访问打印页/单据列表也拒绝。
+    """
+    return is_manager(user) or is_store(user)
+
+
 def can_apply(user) -> bool:
     """申请类动作：申领、报修、报废申请。
 
@@ -1068,6 +1077,121 @@ def scrap_detail(db: Session, row: AssetScrap) -> dict:
     }
 
 
+# ---------------------------------------------------------------- 单据（可查可打印，用于手签）
+
+# 单据标题：按出入库业务类型细分（申领 / 借用 / 入库 / 送修 / 报废处置……）
+FLOW_VOUCHER_TITLES = {
+    "issue": "资产申领（领用）单",
+    "borrow": "资产申领（借用）单",
+    "purchase": "资产采购入库单",
+    "other_in": "资产其他入库单",
+    "return": "资产归还入库单",
+    "repair_back": "资产维修返回入库单",
+    "repair_send": "资产送修出库单",
+    "scrap": "资产报废处置单",
+}
+VOUCHER_CAT_LABELS = {"issue": "申领单", "flow": "出入库单", "repair": "报修单", "scrap": "报废单"}
+
+
+def voucher_context(db: Session, kind: str, rid: int) -> dict | None:
+    """单张单据打印上下文：kind = flow（申领/出入库）/ repair（报修）/ scrap（报废）。
+
+    找不到返回 None，可见性由路由层按所属资产判定（口径同抽屉）。
+    """
+    if kind == "flow":
+        m = db.get(AssetMove, rid)
+        if not m:
+            return None
+        it = m.items[0] if m.items else None
+        a = db.get(Asset, it.asset_id) if it else None
+        return {
+            "kind": "flow", "row": m, "item": it, "asset": a, "code": m.code,
+            "title": FLOW_VOUCHER_TITLES.get(m.kind, f"{m.kind_label}单"),
+            "cat": "issue" if m.kind in ("issue", "borrow") else "flow",
+            "date": m.move_date,
+            "before_status_label": ASSET_STATUS_LABELS.get(it.before_status, it.before_status) if it else "",
+            "after_status_label": ASSET_STATUS_LABELS.get(it.after_status, it.after_status) if it else "",
+        }
+    if kind == "repair":
+        row = db.get(AssetRepair, rid)
+        if not row:
+            return None
+        a = db.get(Asset, row.asset_id)
+        return {
+            "kind": "repair", "row": row, "asset": a, "code": repair_code(row),
+            "title": "资产维修报修单", "cat": "repair", "date": row.report_date,
+            "send_move": db.get(AssetMove, row.send_move_id) if row.send_move_id else None,
+            "back_move": db.get(AssetMove, row.back_move_id) if row.back_move_id else None,
+        }
+    if kind == "scrap":
+        row = db.get(AssetScrap, rid)
+        if not row:
+            return None
+        a = db.get(Asset, row.asset_id)
+        return {
+            "kind": "scrap", "row": row, "asset": a, "code": scrap_code(row),
+            "title": "资产报废申请单", "cat": "scrap", "date": row.apply_date,
+            "move": db.get(AssetMove, row.move_id) if row.move_id else None,
+        }
+    return None
+
+
+def voucher_rows(db: Session, user) -> list[dict]:
+    """单据总表（申领 / 出入库 / 报修 / 报废），按日期倒序；可见性口径同各自列表。"""
+    rows: list[dict] = []
+    q = (
+        db.query(AssetMove)
+        .filter(AssetMove.direction.in_(("in", "out")))
+        .order_by(AssetMove.move_date.desc(), AssetMove.id.desc())
+        .limit(300)
+    )
+    for m in q.all():
+        if not visible_move(db, m, user):
+            continue
+        it = m.items[0] if m.items else None
+        brief = _asset_brief(db, it.asset_id) if it else {"code": "—", "name": "—"}
+        cat = "issue" if m.kind in ("issue", "borrow") else "flow"
+        summary_bits = [m.kind_label]
+        if it and it.party:
+            summary_bits.append(it.party)
+        if it and it.to_dept:
+            summary_bits.append(f"→ {it.to_dept}")
+        rows.append({
+            "vtype": "flow", "id": m.id, "code": m.code, "cat": cat,
+            "cat_label": VOUCHER_CAT_LABELS[cat],
+            "title": FLOW_VOUCHER_TITLES.get(m.kind, f"{m.kind_label}单"),
+            "asset_code": brief["code"], "asset_name": brief["name"],
+            "summary": " · ".join(summary_bits),
+            "who": m.operator or "", "date": m.move_date,
+            "status": m.status, "status_label": m.status_label,
+        })
+    for r in db.query(AssetRepair).order_by(AssetRepair.report_date.desc(), AssetRepair.id.desc()).limit(300).all():
+        a = db.get(Asset, r.asset_id)
+        if a and not can_view(a, user):
+            continue
+        rows.append({
+            "vtype": "repair", "id": r.id, "code": repair_code(r), "cat": "repair",
+            "cat_label": VOUCHER_CAT_LABELS["repair"], "title": "资产维修报修单",
+            "asset_code": a.code if a else "—", "asset_name": a.name if a else "（资产已删除）",
+            "summary": " · ".join(x for x in (r.fault, r.vendor) if x),
+            "who": r.reported_by or "", "date": r.report_date,
+            "status": r.status, "status_label": r.status_label,
+        })
+    for s in db.query(AssetScrap).order_by(AssetScrap.apply_date.desc(), AssetScrap.id.desc()).limit(300).all():
+        a = db.get(Asset, s.asset_id)
+        if a and not can_view(a, user):
+            continue
+        rows.append({
+            "vtype": "scrap", "id": s.id, "code": scrap_code(s), "cat": "scrap",
+            "cat_label": VOUCHER_CAT_LABELS["scrap"], "title": "资产报废申请单",
+            "asset_code": a.code if a else "—", "asset_name": a.name if a else "（资产已删除）",
+            "summary": s.reason, "who": s.applied_by or "", "date": s.apply_date,
+            "status": s.status, "status_label": s.status_label,
+        })
+    rows.sort(key=lambda x: (x["date"] or date.min, x["id"]), reverse=True)
+    return rows
+
+
 def repair_metrics(db: Session, user) -> dict:
     rows = repair_rows(db, user)
     repairing = sum(1 for r in rows if r["status"] == "repairing")
@@ -1128,6 +1252,81 @@ def drawer_context(db: Session, asset: Asset) -> dict:
     )
     return {"asset": asset, "flows": flows, "repairs": repairs, "scraps": scraps,
             "price": price_value(asset.purchase_price)}
+
+
+def lifecycle_context(db: Session, asset: Asset) -> dict:
+    """单台资产全流程档案（打印用）：全部流转 / 维修 / 报废 / 轨迹 / 附件。
+
+    与抽屉不同：不截断条数，并按时间正序排，打印出来能从头按
+    「建档 → 入库 → 领用/维修/报废」一条线读下来。
+    """
+    flows = []
+    rows = (
+        db.query(AssetMoveItem, AssetMove)
+        .join(AssetMove, AssetMove.id == AssetMoveItem.move_id)
+        .filter(AssetMoveItem.asset_id == asset.id)
+        .order_by(AssetMove.move_date.asc(), AssetMove.id.asc())
+        .all()
+    )
+    for it, m in rows:
+        flows.append({
+            "move": m,
+            "item": it,
+            "code": m.code,
+            "direction": m.direction,
+            "kind_label": m.kind_label,
+            "date": m.move_date,
+            "party": it.party or "",
+            "to_dept": it.to_dept or "",
+            "to_user": it.to_user or "",
+            "to_location": it.to_location or "",
+            "before_status": ASSET_STATUS_LABELS.get(it.before_status, it.before_status),
+            "after_status": ASSET_STATUS_LABELS.get(it.after_status, it.after_status),
+            "note": it.note or "",
+            "reason": m.reason or "",
+            "operator": m.operator or "",
+            "approver": m.approver or "",
+            "status": m.status,
+            "status_label": m.status_label,
+            "effective": m.status == "approved",
+            "expected_return": m.expected_return,
+        })
+    repairs = (
+        db.query(AssetRepair)
+        .filter(AssetRepair.asset_id == asset.id)
+        .order_by(AssetRepair.report_date.asc(), AssetRepair.id.asc())
+        .all()
+    )
+    scraps = (
+        db.query(AssetScrap)
+        .filter(AssetScrap.asset_id == asset.id)
+        .order_by(AssetScrap.apply_date.asc(), AssetScrap.id.asc())
+        .all()
+    )
+    logs = (
+        db.query(AssetLog)
+        .filter(AssetLog.asset_id == asset.id)
+        .order_by(AssetLog.created_at.asc(), AssetLog.id.asc())
+        .all()
+    )
+    files = (
+        db.query(AssetFile)
+        .filter(AssetFile.asset_id == asset.id)
+        .order_by(AssetFile.id.asc())
+        .all()
+    )
+    return {
+        "asset": asset,
+        "flows": flows,
+        "repairs": repairs,
+        "scraps": scraps,
+        "logs": logs,
+        "files": files,
+        "price": price_value(asset.purchase_price),
+        "repair_cost": sum((price_value(r.cost) for r in repairs), 0.0),
+        "repair_codes": {r.id: repair_code(r) for r in repairs},
+        "scrap_codes": {s.id: scrap_code(s) for s in scraps},
+    }
 
 
 # ---------------------------------------------------------------- 提醒

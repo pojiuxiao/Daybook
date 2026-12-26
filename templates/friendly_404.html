@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center;
+    justify-content: center; background: #f5f7fa; color: #1f2937;
+    font: 14px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .card {
+    background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+    width: min(560px, 92vw); padding: 36px 34px; text-align: center;
+  }
+  .icon {
+    width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%;
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #2563eb;
+    font-size: 28px; line-height: 54px; font-weight: 600;
+  }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+  .msg { color: #6b7280; margin: 0 0 24px; font-size: 13.5px; }
+  .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; text-decoration: none; border-radius: 6px;
+    padding: 9px 20px; font-size: 14px; font-weight: 500;
+  }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .foot { color: #9ca3af; font-size: 12px; margin-top: 22px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="icon">!</div>
+  <h1>{{TITLE}}</h1>
+  <p class="msg">{{MESSAGE}}</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="/">← 返回主页面</a>
+  </div>
+  <div class="foot">如是从旧书签或外部链接进入，请核对地址是否正确。</div>
+</div>
+</body>
+</html>

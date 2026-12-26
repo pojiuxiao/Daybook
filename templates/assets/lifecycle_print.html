@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>资产全流程档案 · {{ asset.code }} {{ asset.name }}</title>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
+  <style>
+    /* 单台资产全流程：A4 纵向，文字段落多，横向留给流转表足够 */
+    @page { size: A4 portrait; margin: 12mm 13mm 20mm; }
+    .rpt-page, .rpt-toolbar { width: auto; max-width: 820px; }
+    .rpt-page { padding: 0; }
+    .rpt-head { margin-bottom: 12px; }
+    .rpt-tbl { font-size: 10px; }
+    .rpt-tbl th, .rpt-tbl td { padding: 3px 5px; }
+    .sum-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      margin: 10px 0 14px;
+    }
+    .sum-cell {
+      border: 1px solid var(--rpt-line-2); border-radius: 4px;
+      padding: 7px 8px; text-align: center;
+    }
+    .sum-cell b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .sum-cell span { font-size: 10px; color: var(--rpt-ink-2); }
+
+    /* 基本信息用 4 列表格（标签 / 值 / 标签 / 值），比 flex 稳，打印不会错行 */
+    .kv-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10.5px; }
+    .kv-tbl th, .kv-tbl td {
+      border: 0.5pt solid var(--rpt-line); padding: 4px 6px; text-align: left;
+      vertical-align: top; word-break: break-word;
+    }
+    .kv-tbl th {
+      width: 13%; background: var(--rpt-head-bg); color: var(--rpt-ink-2);
+      font-weight: 500; white-space: nowrap;
+    }
+    .kv-tbl td { width: 37%; }
+    .kv-tbl td.wide { width: 87%; }
+    .kv-tbl .mono { font-variant-numeric: tabular-nums; }
+    .kv-tbl .warn { color: var(--rpt-danger); font-weight: 700; }
+
+    .lcp-sec { font-size: 12px; font-weight: 700; color: var(--rpt-accent-d);
+      margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--rpt-accent); }
+    .lcp-sec .n { font-weight: 400; font-size: 10.5px; color: var(--rpt-ink-2); margin-left: 6px; }
+    .lcp-empty { font-size: 10.5px; color: var(--rpt-ink-3); margin: 4px 0 0; }
+    .dir { display: inline-block; min-width: 14px; padding: 0 3px; margin-right: 4px;
+      border-radius: 2px; font-size: 9px; line-height: 15px; text-align: center; }
+    .dir-in { background: var(--rpt-dept-bg); color: var(--rpt-accent-d); }
+    .dir-out { background: #f6ead8; color: var(--rpt-warn); }
+    .sub { color: var(--rpt-ink-3); font-size: 9px; }
+
+    .rpt-sign { display: flex; justify-content: space-between; margin-top: 24px; font-size: 11px; }
+    .rpt-sign span, .rpt-sign-print span {
+      display: inline-block; min-width: 190px;
+      border-top: 1px solid var(--rpt-line); padding-top: 5px;
+    }
+    .rpt-sign-print { display: none; }
+    @media print {
+      .rpt-toolbar { display: none !important; }
+      .rpt-page > .rpt-sign { display: none !important; }
+      /* Chrome / Edge 把 position:fixed 元素逐页重复，正好当页脚 */
+      .rpt-sign-print {
+        display: flex !important;
+        justify-content: space-between;
+        position: fixed; left: 0; right: 0; bottom: 4mm;
+        margin: 0; padding: 6px 4mm 0;
+        font-size: 11px; color: var(--rpt-ink);
+        background: #fff; z-index: 5;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+      .kv-tbl th, .dir { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .lcp-sec { break-after: avoid; page-break-after: avoid; }
+    }
+  </style>
+</head>
+<body class="rpt-body">
+
+{# 打印页脚：打印时逐页重复；屏幕预览用文末签字栏 #}
+<div class="rpt-sign-print">
+  <span>制表人：{{ printed_by or '—' }}</span>
+  <span>资产保管人：____________</span>
+  <span>日期：{{ printed_at | d }}</span>
+</div>
+
+<div class="rpt-toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="/assets?open={{ asset.id }}">返回资产总览</a>
+  <a class="btn" href="/assets/print">资产台账报表</a>
+  <span class="rpt-tip">打印时请选择「纵向 / A4」，并关闭浏览器页眉页脚</span>
+</div>
+
+<div class="rpt-page">
+  <div class="rpt-head">
+    <h1>资产全流程档案</h1>
+    <div class="rpt-rule"></div>
+    <div class="rpt-meta">
+      <span class="rpt-meta-item">资产编号　<b>{{ asset.code }}</b></span>
+      <span class="rpt-meta-item">当前状态　<b>{{ asset.status_label }}</b></span>
+      <span class="rpt-meta-item">打印日期　<b>{{ printed_at | d }}</b></span>
+      <span class="rpt-meta-item">制表人　<b>{{ printed_by or '—' }}</b></span>
+    </div>
+  </div>
+
+  <div class="sum-grid">
+    <div class="sum-cell"><b>{{ flows | length }} 笔</b><span>流转单据（含作废 / 驳回 / 冲销）</span></div>
+    <div class="sum-cell"><b>{{ repairs | length }} 次</b><span>维修记录 · 费用合计 {{ '%.2f' | format(repair_cost) }} 元</span></div>
+    <div class="sum-cell"><b>{{ scraps | length }} 次</b><span>报废申请</span></div>
+    <div class="sum-cell"><b>{{ logs | length }} 条 / {{ files | length }} 个</b><span>轨迹记录 / 附件</span></div>
+  </div>
+
+  {# ------------------------------------------------ 基本信息 #}
+  <div class="lcp-sec">一、基本信息</div>
+  <table class="kv-tbl">
+    <tr>
+      <th>资产编号</th><td class="mono">{{ asset.code }}</td>
+      <th>当前状态</th><td>{{ asset.status_label }}</td>
+    </tr>
+    <tr>
+      <th>资产名称</th><td>{{ asset.name }}</td>
+      <th>分类</th><td>{{ asset.category or '—' }}</td>
+    </tr>
+    <tr>
+      <th>品牌 / 型号</th><td>{{ (asset.brand ~ ' ' ~ asset.model).strip() or '—' }}</td>
+      <th>序列号</th><td class="mono">{{ asset.sn or '—' }}</td>
+    </tr>
+    <tr>
+      <th>规格配置</th><td colspan="3" class="wide">{{ asset.spec or '—' }}</td>
+    </tr>
+    <tr>
+      <th>归属科室</th><td>{{ asset.dept or '—' }}</td>
+      <th>存放位置</th><td>{{ asset.location or '—' }}</td>
+    </tr>
+    <tr>
+      <th>当前使用人</th><td>{{ asset.custodian or '—' }}</td>
+      <th>本次领用日期</th><td class="mono">{{ asset.custodian_since | d }}</td>
+    </tr>
+    {% if asset.expected_return %}
+    <tr>
+      <th>预计归还日期</th><td class="mono">{{ asset.expected_return | d }}</td>
+      <th>供应商</th><td>{{ asset.supplier or '—' }}</td>
+    </tr>
+    {% else %}
+    <tr>
+      <th>供应商</th><td>{{ asset.supplier or '—' }}</td>
+      <th>采购日期</th><td class="mono">{{ asset.purchase_date | d }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <th>资产原值</th><td class="mono">{{ '%.2f' | format(price) }} 元</td>
+      <th>保修到期</th>
+      <td class="mono">
+        {% if asset.warranty_until %}
+          {% if asset.warranty_state == 'expired' %}<span class="warn">{{ asset.warranty_until | d }}（已过保）</span>
+          {% elif asset.warranty_state == 'soon' %}<span class="warn">{{ asset.warranty_until | d }}（60 天内到期）</span>
+          {% else %}{{ asset.warranty_until | d }}{% endif %}
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% if asset.ip or asset.mac %}
+    <tr>
+      <th>IP 地址</th><td class="mono">{{ asset.ip or '—' }}</td>
+      <th>MAC 地址</th><td class="mono">{{ asset.mac or '—' }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <th>备注</th><td colspan="3" class="wide">{{ asset.remark or '—' }}</td>
+    </tr>
+    <tr>
+      <th>建档时间</th><td class="mono">{{ asset.created_at | dt if asset.created_at else '—' }}</td>
+      <th>建档人</th><td>{{ asset.created_by or '—' }}</td>
+    </tr>
+  </table>
+
+  {# ------------------------------------------------ 流转记录 #}
+  <div class="lcp-sec">二、流转记录<span class="n">共 {{ flows | length }} 笔 · 按日期正序 · 仅生效单据改变资产状态</span></div>
+  {% if flows %}
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:3%">#</th>
+        <th class="c" style="width:8%">日期</th>
+        <th class="l" style="width:11%">单据号</th>
+        <th class="l" style="width:12%">类型</th>
+        <th class="l" style="width:12%">供应商 / 领用人</th>
+        <th class="l" style="width:13%">去向 / 存放位置</th>
+        <th class="c" style="width:8%">状态</th>
+        <th class="l" style="width:9%">经办 / 审批</th>
+        <th class="l" style="width:14%">备注</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in flows %}
+      {% set m = f.move %}
+      {% set rmk = f.note or (f.reason if f.reason and f.reason != f.kind_label else '') %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="c nowrap">{{ f.date | d }}</td>
+        <td class="l nowrap">{{ f.code }}</td>
+        <td class="l">
+          <span class="dir {{ 'dir-in' if f.direction == 'in' else 'dir-out' }}">{{ '入' if f.direction == 'in' else '出' }}</span>{{ f.kind_label }}
+          {% if f.effective and f.before_status and f.after_status and f.before_status != f.after_status %}
+          <div class="sub">{{ f.before_status }} → {{ f.after_status }}</div>
+          {% endif %}
+        </td>
+        <td class="l">{{ f.party or '—' }}</td>
+        <td class="l">
+          {% if f.to_dept or f.to_location %}
+            {{ f.to_dept or '' }}{% if f.to_dept and f.to_location %} · {% endif %}{{ f.to_location or '' }}
+          {% else %}—{% endif %}
+        </td>
+        <td class="c">{{ f.status_label }}</td>
+        <td class="l">{{ f.operator or '—' }}{% if f.approver and f.approver != f.operator %} / {{ f.approver }}{% endif %}</td>
+        <td class="l">
+          {{ rmk or '—' }}
+          {% if m.status == 'cancelled' and m.cancel_reason %}<div class="sub">作废：{{ m.cancel_reason }}</div>{% endif %}
+          {% if m.status == 'rejected' and m.reject_reason %}<div class="sub">驳回：{{ m.reject_reason }}</div>{% endif %}
+          {% if f.expected_return %}<div class="sub">预计归还 {{ f.expected_return | d }}</div>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="lcp-empty">暂无流转单据。</p>
+  {% endif %}
+
+  {# ------------------------------------------------ 维修记录 #}
+  <div class="lcp-sec">三、维修记录<span class="n">共 {{ repairs | length }} 次 · 费用合计 {{ '%.2f' | format(repair_cost) }} 元</span></div>
+  {% if repairs %}
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:3%">#</th>
+        <th class="l" style="width:9%">维修单号</th>
+        <th class="c" style="width:8%">报修日期</th>
+        <th class="l" style="width:23%">故障描述</th>
+        <th class="l" style="width:11%">维修方</th>
+        <th class="c" style="width:8%">费用（元）</th>
+        <th class="l" style="width:20%">维修结果</th>
+        <th class="c" style="width:8%">完成日期</th>
+        <th class="c" style="width:10%">状态</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in repairs %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="l nowrap">{{ repair_codes.get(r.id, '—') }}</td>
+        <td class="c nowrap">{{ r.report_date | d }}</td>
+        <td class="l">{{ r.fault or '—' }}</td>
+        <td class="l">{{ r.vendor or '—' }}</td>
+        <td class="c nowrap">{{ r.cost or '—' }}</td>
+        <td class="l">{{ r.result or '—' }}</td>
+        <td class="c nowrap">{{ r.finished_date | d }}</td>
+        <td class="c">{{ r.status_label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="lcp-empty">暂无维修记录。</p>
+  {% endif %}
+
+  {# ------------------------------------------------ 报废申请 #}
+  <div class="lcp-sec">四、报废申请<span class="n">共 {{ scraps | length }} 次</span></div>
+  {% if scraps %}
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:3%">#</th>
+        <th class="l" style="width:10%">报废单号</th>
+        <th class="c" style="width:9%">申请日期</th>
+        <th class="l" style="width:30%">报废原因</th>
+        <th class="l" style="width:10%">申请人</th>
+        <th class="l" style="width:10%">审批人</th>
+        <th class="l" style="width:16%">处置方式 / 日期</th>
+        <th class="c" style="width:12%">状态</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in scraps %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="l nowrap">{{ scrap_codes.get(s.id, '—') }}</td>
+        <td class="c nowrap">{{ s.apply_date | d }}</td>
+        <td class="l">
+          {{ s.reason or '—' }}
+          {% if s.status == 'rejected' and s.reject_reason %}<div class="sub">驳回：{{ s.reject_reason }}</div>{% endif %}
+        </td>
+        <td class="l">{{ s.applied_by or '—' }}</td>
+        <td class="l">{{ s.approver or '—' }}</td>
+        <td class="l">
+          {{ s.disposal_method or '—' }}{% if s.disposal_date %}<div class="sub">{{ s.disposal_date | d }}</div>{% endif %}
+        </td>
+        <td class="c">{{ s.status_label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="lcp-empty">暂无报废申请。</p>
+  {% endif %}
+
+  {# ------------------------------------------------ 轨迹明细 #}
+  <div class="lcp-sec">五、轨迹明细<span class="n">共 {{ logs | length }} 条 · 建档、修改、审批、附件上传全部留痕</span></div>
+  {% if logs %}
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:13%">时间</th>
+        <th class="c" style="width:9%">动作</th>
+        <th class="l" style="width:10%">操作人</th>
+        <th class="l" style="width:48%">详情</th>
+        <th class="l" style="width:20%">科室 / 人员变动</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for l in logs %}
+      {% set chg = [] %}
+      {% if l.from_dept and l.to_dept and l.from_dept != l.to_dept %}{% set _ = chg.append('科室 ' ~ l.from_dept ~ ' → ' ~ l.to_dept) %}{% elif l.to_dept and not l.from_dept %}{% set _ = chg.append('科室 → ' ~ l.to_dept) %}{% endif %}
+      {% if l.from_user != l.to_user %}{% if l.to_user and not l.from_user %}{% set _ = chg.append('使用人 → ' ~ l.to_user) %}{% elif l.from_user or l.to_user %}{% set _ = chg.append('人员 ' ~ (l.from_user or '—') ~ ' → ' ~ (l.to_user or '—')) %}{% endif %}{% endif %}
+      <tr>
+        <td class="c nowrap">{{ l.created_at | dt }}</td>
+        <td class="c">{{ l.action_label }}</td>
+        <td class="l">{{ l.operator or '—' }}</td>
+        <td class="l">{{ l.detail or '—' }}</td>
+        <td class="l">{{ chg | join('；') or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="lcp-empty">暂无轨迹记录。</p>
+  {% endif %}
+
+  {# ------------------------------------------------ 附件清单 #}
+  <div class="lcp-sec">六、附件清单<span class="n">共 {{ files | length }} 个 · 发票 / 验收单 / 照片等扫描件随本档案归档</span></div>
+  {% if files %}
+  {% set CATS = {'invoice': '发票', 'acceptance': '验收单', 'photo': '照片', 'repair': '维修单据', 'other': '其他'} %}
+  <table class="rpt-tbl">
+    <thead>
+      <tr>
+        <th class="c" style="width:4%">#</th>
+        <th class="l" style="width:46%">文件名</th>
+        <th class="c" style="width:10%">类别</th>
+        <th class="c" style="width:12%">大小</th>
+        <th class="l" style="width:13%">上传人</th>
+        <th class="c" style="width:15%">上传时间</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in files %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td class="l">{{ f.name or '—' }}</td>
+        <td class="c">{{ CATS.get(f.category, f.category or '其他') }}</td>
+        <td class="c nowrap">{{ '%.0f' | format((f.size or 0) / 1024) }} KB</td>
+        <td class="l">{{ f.uploader or '—' }}</td>
+        <td class="c nowrap">{{ f.uploaded_at | dt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="lcp-empty">暂无附件。</p>
+  {% endif %}
+
+  <div class="rpt-sign">
+    <span>制表人：{{ printed_by or '—' }}</span>
+    <span>资产保管人：____________</span>
+    <span>日期：{{ printed_at | d }}</span>
+  </div>
+</div>
+
+</body>
+</html>

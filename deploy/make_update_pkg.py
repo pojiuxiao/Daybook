@@ -56,10 +56,12 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "dist" / "_prev_pkg"
 
 # 不参与比对的东西：数据、密钥、虚拟环境、缓存
-EXCLUDE_TOP = {"data", ".venv", ".git", ".workbuddy", "__pycache__", "env", "venv"}
-EXCLUDE_NAMES = {".env"}
-EXCLUDE_SUFFIX = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".db", ".sqlite"}
+EXCLUDE_TOP = {"data", ".venv", ".git", ".workbuddy", ".activation", "__pycache__", "env", "venv"}
+EXCLUDE_NAMES = {".env", "private.pem"}
+EXCLUDE_SUFFIX = {".pyc", ".pyo", ".zip", ".rar", ".7z", ".log", ".db", ".sqlite", ".lic"}
 EXCLUDE_DIRS = {"__pycache__", ".git", ".venv", "wheels", ".pytest_cache", "node_modules"}
+# 2026-12-25 取消激活功能：keys/ 不再进包、不参与比对
+ALLOWED_KEY_FILES = set()
 
 # 与 make_release.py 保持一致：tests/review 下的截图/演示数据产物不入包、不参与比对。
 ARTIFACT_DIR_MARKERS = ("_shots", "_flow_out", "wb_login_", "_gen_", "_restore_report")
@@ -99,6 +101,10 @@ def skip_reason(rel: str) -> str:
     name = parts[-1]
     if name in EXCLUDE_NAMES or name.startswith(".env"):
         return "含密钥"
+    if name.endswith(".fp.json") or name.endswith(".lic"):
+        return "本机激活状态"
+    if parts[0] == "keys":
+        return "激活组件已取消"
     if any(p in EXCLUDE_DIRS for p in parts):
         return "缓存/环境目录"
     if any(is_artifact_dir(p) for p in parts):
@@ -138,7 +144,6 @@ def collect_current() -> dict[str, Path]:
         "run.bat", "run_dev.bat", "init_db.bat", "setup.bat",
         "requirements.txt", "README.md", "COLLAB.md",
         ".gitignore", ".gitattributes", "_VERSION.txt",
-        "_迁移包说明.md",
     ):
         fp = ROOT / fn
         if fp.is_file():

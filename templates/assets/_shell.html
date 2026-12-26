@@ -73,6 +73,7 @@
       {% if repair_badge %}<span class="nav-count">{{ repair_badge }}</span>{% endif %}</a>
     <a class="nav-btn {{ 'active' if view == 'scraps' }}" href="/assets/scraps">报废
       {% if scrap_badge %}<span class="nav-count rust">{{ scrap_badge }}</span>{% endif %}</a>
+    {% if can_print_voucher %}<a class="nav-btn {{ 'active' if view == 'vouchers' }}" href="/assets/vouchers">单据</a>{% endif %}
   </nav>
 
   {# 数据工具（2026-12-12）：总览页的导入导出/打印已移到「01 资产清单」面板头（2026-12-13），

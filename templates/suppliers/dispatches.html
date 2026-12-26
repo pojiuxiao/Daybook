@@ -1,0 +1,72 @@
+{% extends "suppliers/_shell.html" %}
+{% block sup_body %}
+<form class="sup-filter" method="get" action="/suppliers/dispatches">
+  <input type="text" name="kw" value="{{ kw }}" placeholder="搜派单号 / 验收意见">
+  <select name="status">
+    <option value="">全部状态</option>
+    {% for code, label in dispatch_statuses.items() %}
+    <option value="{{ code }}" {{ 'selected' if status == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="supplier_id">
+    <option value="">全部供应商</option>
+    {% for s in sups %}<option value="{{ s.id }}" {{ 'selected' if sid == s.id else '' }}>{{ s.name }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">筛选</button>
+  <a class="btn" href="/suppliers/dispatches">重置</a>
+  <a class="btn primary" href="/suppliers/dispatches/new">+ 从任务生成派单</a>
+</form>
+
+{% if not rows %}
+<div class="empty">暂无派单。点「+ 从任务生成派单」把院内任务发给供应商。</div>
+{% else %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>派单号</th><th>来源任务</th><th>供应商 / 服务人员</th><th>保密协议</th><th>派单人</th><th>要求时限</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for d in rows %}
+  {% set t = task_map.get(d.task_id) %}
+  {% set s = sup_map.get(d.supplier_id) %}
+  {% set p = staff_map.get(d.staff_id) %}
+  <tr>
+    <td>
+      <b>{{ d.code }}</b><div class="sup-help">{{ d.assigned_at | dt }}</div>
+      <div style="margin-top:5px;display:flex;gap:4px;flex-wrap:wrap;">
+        <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/electronic">电子派单</a>
+        <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/bundle">打包下载</a>
+      </div>
+    </td>
+    <td>
+      {% if t %}<a href="/tasks/{{ t.id }}" target="_blank">{{ t.code }} {{ t.title }}</a>{% else %}任务已不存在{% endif %}
+    </td>
+    <td>{{ s.name if s else '—' }}<div class="sup-help">{{ p.name if p else '—' }}</div></td>
+    <td>
+      {% set n = nda_map.get(d.nda_id) if d.nda_id else none %}
+      {% if n %}<span class="tag {{ n.tone }}">{{ n.code }} · {{ n.state_label }}</span>{% else %}—{% endif %}
+    </td>
+    <td>{{ d.assigned_by or '—' }}</td>
+    <td>{{ d.due_at | dt }}</td>
+    <td><span class="tag {{ d.tone }}">{{ d.status_label }}</span></td>
+    <td class="nowrap">
+      <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/print" target="_blank">打印派单</a>
+      {% set next_action = {'pending': ('accept', '登记接单'), 'accepted': ('start', '开始服务'), 'working': ('submit', '提交验收'), 'accepting': ('finish', '验收通过')}.get(d.status) %}
+      {% if next_action %}
+      <form method="post" action="/suppliers/dispatches/{{ d.id }}/action" style="display:inline;">
+        <input type="hidden" name="action" value="{{ next_action[0] }}">
+        <input type="text" name="note" placeholder="说明/验收意见" style="width:120px;" title="验收意见会回写到任务办理记录">
+        <button class="btn small primary" type="submit">{{ next_action[1] }}</button>
+      </form>
+      <form method="post" action="/suppliers/dispatches/{{ d.id }}/action" style="display:inline;">
+        <input type="hidden" name="action" value="void">
+        <input type="text" name="note" placeholder="作废理由" style="width:90px;">
+        <button class="btn small" type="submit">作废</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

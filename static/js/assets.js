@@ -142,6 +142,7 @@
   });
   initList({ rows: '#repairRows', chips: '#repairChips', search: '#repairSearch' });
   initList({ rows: '#scrapRows', chips: '#scrapChips', search: '#scrapSearch' });
+  initList({ rows: '#voucherRows', chips: '#voucherChips', search: '#voucherSearch' });
 
   /* ------------------------------------------------------------ 抽屉 */
   var drawer = $('#assetDrawer');
@@ -212,7 +213,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { closeAllModals(); closeDrawer(); return; }
     if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) {
-      var s = $('#assetSearch') || $('#flowSearch') || $('#repairSearch') || $('#scrapSearch');
+      var s = $('#assetSearch') || $('#flowSearch') || $('#repairSearch') || $('#scrapSearch') || $('#voucherSearch');
       if (s) { e.preventDefault(); s.focus(); }
     }
   });

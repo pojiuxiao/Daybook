@@ -51,6 +51,13 @@ def _as_date(value: str):
         return None
 
 
+def _deny_private_doc() -> RedirectResponse:
+    """私密事件无权访问的统一出口（R-13 同类整改：事件子路由一律过可见性闸）。"""
+    return RedirectResponse(
+        "/docs?err=" + quote("该事件为私密事件，您没有查看权限。"), status_code=303
+    )
+
+
 def _real_uploads(files: list[UploadFile] | None) -> list[UploadFile]:
     """过滤掉浏览器提交的空 file 项（没选文件时也会占一个位）。"""
     out = []
@@ -139,8 +146,7 @@ def doc_list(
 
     # 私密事件：仅登记人本人 + 指定用户可见（管理员全局可见），其余人从列表里隐去
     viewer = request.state.user or {}
-    if viewer:
-        docs = [d for d in docs if svc.can_view_doc(viewer, d)]
+    docs = [d for d in docs if svc.can_view_doc(viewer, d)]
 
     return templates.TemplateResponse(
         request,
@@ -151,7 +157,8 @@ def doc_list(
             "years": list(range(date.today().year, date.today().year - 5, -1)),
             "year": y or "",
             "has_file": has_file,
-            "archive": archive.archive_stats(db),
+            # R-13：档案统计也只算当前用户可见的事件，不泄露私密事件的附件数量
+            "archive": archive.archive_stats(db, {d.id for d in docs}),
         },
     )
 
@@ -621,6 +628,7 @@ def _creator_name(db: Session, username: str) -> str:
 @router.post("/{doc_id}/edit")
 async def doc_edit(
     doc_id: int,
+    request: Request,
     title: str = Form(...),
     doc_no: str = Form(""),
     source_org: str = Form(""),
@@ -643,6 +651,8 @@ async def doc_edit(
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     if not _can_edit_doc(doc, user):
         return RedirectResponse(
@@ -701,6 +711,7 @@ async def doc_edit(
 @router.post("/{doc_id}/files")
 async def doc_upload_files(
     doc_id: int,
+    request: Request,
     files: list[UploadFile] = File(default=[]),
     category: str = Form("original"),
     uploader: str = Form(""),
@@ -709,6 +720,8 @@ async def doc_upload_files(
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     pending = _real_uploads(files)
     if not pending:
@@ -737,6 +750,7 @@ async def doc_upload_files(
 def doc_file_get(
     doc_id: int,
     fid: int,
+    request: Request,
     mode: str = "download",
     db: Session = Depends(get_db),
 ):
@@ -744,6 +758,10 @@ def doc_file_get(
     rec = db.get(DocFile, fid)
     if not rec or rec.doc_id != doc_id:
         return RedirectResponse(f"/docs/{doc_id}", status_code=303)
+
+    doc = db.get(IncomingDoc, doc_id)
+    if not doc or not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     path = archive.abs_path(rec)
     if not path.exists():
@@ -762,11 +780,15 @@ def doc_file_get(
 
 
 @router.post("/{doc_id}/files/{fid}/delete")
-def doc_file_delete(doc_id: int, fid: int, db: Session = Depends(get_db)):
+def doc_file_delete(
+    doc_id: int, fid: int, request: Request, db: Session = Depends(get_db)
+):
     rec = db.get(DocFile, fid)
     doc = db.get(IncomingDoc, doc_id)
     if not rec or not doc or rec.doc_id != doc_id:
         return RedirectResponse(f"/docs/{doc_id}", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     name = rec.name
     archive.delete_stored(rec)
@@ -780,11 +802,13 @@ def doc_file_delete(doc_id: int, fid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{doc_id}/files.zip")
-def doc_files_zip(doc_id: int, db: Session = Depends(get_db)):
+def doc_files_zip(doc_id: int, request: Request, db: Session = Depends(get_db)):
     """整份事件的档案打包下载 —— 迎检、移交时一键盘走。"""
     doc = db.get(IncomingDoc, doc_id)
     if not doc or not doc.files:
         return RedirectResponse(f"/docs/{doc_id}", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     buf, filename = archive.zip_doc_files(doc)
     return StreamingResponse(
@@ -805,6 +829,8 @@ async def doc_add_tasks(doc_id: int, request: Request, db: Session = Depends(get
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     form = await request.form()
     titles = form.getlist("title")
@@ -964,6 +990,8 @@ async def doc_task_update(doc_id: int, tid: int, request: Request, db: Session =
     task = db.get(Task, tid)
     if not doc or not task or task.doc_id != doc_id:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     form = await request.form()
     title = (form.get("title") or "").strip()
@@ -1038,13 +1066,19 @@ async def doc_task_update(doc_id: int, tid: int, request: Request, db: Session =
 
 @router.post("/{doc_id}/tasks/{tid}/delete")
 def doc_task_delete(
-    doc_id: int, tid: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+    doc_id: int,
+    tid: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """删除拆解出来的任务项。只有尚未开始办理的才允许删，办理中的走状态机。"""
     doc = db.get(IncomingDoc, doc_id)
     task = db.get(Task, tid)
     if not doc or not task or task.doc_id != doc_id:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     if task.status != "not_started":
         return RedirectResponse(
@@ -1072,10 +1106,14 @@ def doc_task_delete(
 
 
 @router.post("/{doc_id}/delete")
-def doc_delete(doc_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+def doc_delete(
+    doc_id: int, request: Request, db: Session = Depends(get_db), user=Depends(get_current_user)
+):
     doc = db.get(IncomingDoc, doc_id)
     if not doc:
         return RedirectResponse("/docs", status_code=303)
+    if not svc.can_view_doc(request.state.user or {}, doc):
+        return _deny_private_doc()
 
     # 已产生任务且任务已开始办理的事件不允许删除
     blocked = [

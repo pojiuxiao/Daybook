@@ -9,7 +9,8 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.exceptions import HTTPException as _StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import joinedload
 from urllib.parse import quote
@@ -21,9 +22,12 @@ from app.database import SessionLocal, init_db
 from app.models import PERM_CODES, Setting, User, UserPerm, normalize_perms
 from app.routers import api_v1 as api_router
 from app.routers import archive as archive_router
-from app.routers import admin, assets as assets_router, auth as auth_router, defs, docs, issued, me as me_router, print_views, tasks
+from app.routers import admin, assets as assets_router, auth as auth_router, defs, docs, issued, me as me_router, print_views, suppliers as suppliers_router, tasks
 from app.services import perm_service
 from app.templating import STATIC_DIR
+
+# 2026-12-25：已按大杨要求彻底取消序列号激活功能，程序完全开放。
+# 不再导入 pc_adapter / activation_core，不挂激活页、激活接口与门禁中间件。
 
 
 @asynccontextmanager
@@ -43,6 +47,24 @@ async def lifespan(app: FastAPI):
             print(f"[db_migrate] 已自动执行迁移：{', '.join(res['applied'])}")
     except Exception as e:  # noqa: BLE001
         print(f"[db_migrate] 自动迁移未执行：{e}")
+    # 安全自检（R-14 / R-15，2026-12-22）：默认管理员口令未改、会话密钥未配置，
+    # 启动日志里明确警告；不阻断启动（内网演示场景仍可用）。
+    try:
+        from app.auth import _secret, default_password_admins
+
+        _secret()  # 未配置 SESSION_SECRET 时打印临时随机密钥警告
+        db = SessionLocal()
+        try:
+            weak = default_password_admins(db)
+        finally:
+            db.close()
+        if weak:
+            print(
+                f"[安全] 管理员账号 {', '.join(weak)} 仍在使用默认密码 "
+                f"admin123，请立即登录修改为强密码（12 位以上，字母数字符号混合）。"
+            )
+    except Exception as e:  # noqa: BLE001
+        print(f"[安全] 启动自检跳过：{e}")
     yield
 
 
@@ -68,8 +90,32 @@ async def _api_error_handler(request: Request, exc: api_router.ApiError):
     return await api_router.api_error_handler(request, exc)
 
 
-# 白名单：无需登录即可访问（登录页自身、登出、静态资源、健康检查、接口文档）
-_WHITE = {"/login", "/logout", "/healthz", "/api-docs", "/api-docs/openapi.json"}
+# 网页 404 友好提示：不直接吐 {"detail":"Not Found"}，给「返回主页面」按钮。
+# /api/* 保持 JSON 契约不变。
+@app.exception_handler(_StarletteHTTPException)
+async def _friendly_http_exception_handler(request: Request, exc: _StarletteHTTPException):
+    if exc.status_code != 404 or request.url.path.startswith("/api/"):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=getattr(exc, "headers", None),
+        )
+    from html import escape as _html_escape
+    from pathlib import Path as _Path2
+
+    tpl = _Path2(__file__).resolve().parent.parent / "templates" / "friendly_404.html"
+    html = tpl.read_text(encoding="utf-8")
+    return HTMLResponse(
+        html.replace("{{TITLE}}", _html_escape("页面不存在"))
+        .replace("{{MESSAGE}}", _html_escape("你访问的页面不存在或已被移除，请返回主页面重新进入。")),
+        status_code=404,
+    )
+
+
+# 白名单：无需登录即可访问（登录页自身、登出、静态资源、健康检查）
+# 安全整改 R-17（2026-12-22）：/api-docs 与 openapi.json 移出白名单——接口文档只给
+# 已登录用户看，别让匿名访客一览全部接口结构。对外调用方看 docs/REST_API_v1.md 即可。
+_WHITE = {"/login", "/logout", "/healthz"}
 
 
 @app.middleware("http")
@@ -173,13 +219,13 @@ app.include_router(tasks.router)
 app.include_router(docs.router)
 app.include_router(issued.router)
 app.include_router(assets_router.router)
+app.include_router(suppliers_router.router)
 app.include_router(archive_router.router)
 app.include_router(defs.router)
 app.include_router(print_views.router)
 app.include_router(admin.router)
 app.include_router(auth_router.router)
 app.include_router(me_router.router)
-
 
 @app.get("/healthz", include_in_schema=False)
 def healthz():

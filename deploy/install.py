@@ -196,7 +196,8 @@ def step_verify(vpy: str) -> None:
     head("6/6", "自检")
     code = (
         "import importlib.util as u;"
-        "mods=['fastapi','uvicorn','sqlalchemy','jinja2','multipart','openpyxl'];"
+        "mods=['fastapi','uvicorn','sqlalchemy','jinja2','multipart','openpyxl',"
+        "'cryptography','qrcode','PIL'];"
         "miss=[m for m in mods if u.find_spec(m) is None];"
         "print('缺失:',miss) if miss else print('依赖齐全')"
     )

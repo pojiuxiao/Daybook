@@ -39,7 +39,7 @@
           <th style="width:96px" class="hide-sm">申请日期</th>
           <th style="width:130px">流程</th>
           <th style="width:82px">状态</th>
-          <th style="width:34px" aria-label="详情"></th>
+          <th style="width:{{ '60px' if can_print_voucher else '34px' }}" aria-label="{{ '打印 / 详情' if can_print_voucher else '详情' }}"></th>
         </tr>
       </thead>
       <tbody id="scrapRows">
@@ -64,7 +64,10 @@
             </span>
           </td>
           <td>{{ pill(r.status, r.status_label) }}</td>
-          <td class="row-go">{{ i('chevron', 13) }}</td>
+          <td class="row-go" style="width:{{ '60px' if can_print_voucher else '34px' }}">
+            {% if can_print_voucher %}<a class="row-print" href="/assets/doc/scrap/{{ r.id }}" target="_blank" rel="noopener" title="打印报废申请单（手签用）">{{ i('printer', 13) }}</a>{% endif %}
+            {{ i('chevron', 13) }}
+          </td>
         </tr>
         {% endfor %}
         {% if not rows %}

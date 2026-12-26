@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }} · {{ code }}</title>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/print.css') }}">
+  <style>
+    /* 单张单据：A4 纵向，一页装下资产信息 + 业务信息 + 手签栏 */
+    @page { size: A4 portrait; margin: 13mm 14mm 15mm; }
+    .rpt-page, .rpt-toolbar { width: auto; max-width: 780px; }
+    .rpt-page { padding: 28px 32px 24px; }
+
+    .vch-head { text-align: center; margin-bottom: 6px; }
+    .vch-head h1 {
+      font-size: 22px; font-weight: 700; letter-spacing: 5px;
+      color: var(--rpt-accent-d); margin: 0 0 8px;
+    }
+    .vch-rule { height: 3px; border-top: 2px solid var(--rpt-accent); border-bottom: 1px solid var(--rpt-accent); margin: 0 0 10px; }
+    .vch-no {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; color: var(--rpt-ink-2); margin-bottom: 14px;
+    }
+    .vch-no b { color: var(--rpt-ink); font-weight: 600; letter-spacing: .3px; }
+    .vch-no .vch-state {
+      display: inline-block; border: 1px solid var(--rpt-line); border-radius: 3px;
+      padding: 1px 8px; font-size: 11px; color: var(--rpt-ink);
+    }
+    .vch-no .vch-state.warn { border-color: var(--rpt-warn); color: var(--rpt-warn); }
+    .vch-no .vch-state.danger { border-color: var(--rpt-danger); color: var(--rpt-danger); }
+
+    .vch-sec { font-size: 12.5px; font-weight: 700; color: var(--rpt-accent-d);
+      margin: 16px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--rpt-accent); }
+    .vch-sec .n { font-weight: 400; font-size: 10.5px; color: var(--rpt-ink-2); margin-left: 6px; }
+
+    .kv-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10.5px; }
+    .kv-tbl th, .kv-tbl td {
+      border: 0.5pt solid var(--rpt-line); padding: 5px 7px; text-align: left;
+      vertical-align: top; word-break: break-word;
+    }
+    .kv-tbl th {
+      width: 14%; background: var(--rpt-head-bg); color: var(--rpt-ink-2);
+      font-weight: 500; white-space: nowrap;
+    }
+    .kv-tbl td { width: 36%; min-height: 18px; }
+    .kv-tbl td.wide { width: 86%; }
+    .kv-tbl .mono { font-variant-numeric: tabular-nums; }
+    .kv-tbl .warn { color: var(--rpt-danger); font-weight: 700; }
+    .kv-tbl .muted { color: var(--rpt-ink-3); }
+    .vch-note {
+      margin: 6px 0 0; padding: 6px 9px; font-size: 10.5px; line-height: 1.6;
+      border: 0.5pt solid var(--rpt-line-2); background: #fbfcfe; color: var(--rpt-ink-2);
+    }
+
+    /* 手签区：留白写大字，线上签字 */
+    .sign-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 16px 22px; margin-top: 10px;
+    }
+    .sign-cell { display: flex; flex-direction: column; justify-content: flex-end; min-height: 56px; }
+    .sign-cell em {
+      font-style: normal; font-size: 10.5px; color: var(--rpt-ink-2);
+      margin-bottom: 2px; white-space: nowrap;
+    }
+    .sign-cell i { display: block; height: 26px; border-bottom: 1px solid var(--rpt-ink); }
+    .sign-note { font-size: 10px; color: var(--rpt-ink-3); margin-top: 10px; line-height: 1.6; }
+
+    .vch-foot {
+      display: flex; justify-content: space-between; gap: 16px;
+      margin-top: 18px; padding-top: 8px; border-top: 1px dashed var(--rpt-line);
+      font-size: 10px; color: var(--rpt-ink-3);
+    }
+
+    @media print {
+      .rpt-toolbar { display: none !important; }
+      .kv-tbl th, .vch-no .vch-state { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .vch-sec { break-after: avoid; page-break-after: avoid; }
+      .sign-grid { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="rpt-body">
+
+<div class="rpt-toolbar no-print">
+  <button class="btn primary" type="button" onclick="window.print()">打印 / 另存为 PDF</button>
+  <a class="btn" href="/assets/vouchers">单据查询</a>
+  {% if asset %}<a class="btn" href="/assets?open={{ asset.id }}">返回资产总览</a>{% endif %}
+  <span class="rpt-tip">打印时请选择「纵向 / A4」，并关闭浏览器页眉页脚</span>
+</div>
+
+<div class="rpt-page">
+  <div class="vch-head">
+    <h1>{{ title }}</h1>
+    <div class="vch-rule"></div>
+  </div>
+
+  <div class="vch-no">
+    <span>单据编号　<b>{{ code }}</b></span>
+    <span>单据日期　<b>{{ date | d }}</b></span>
+    <span class="vch-state {% if kind == 'flow' and row.status in ('rejected', 'cancelled', 'reversed') %}danger{% elif (kind == 'flow' and row.status == 'pending') or (kind == 'repair' and row.status != 'done') or (kind == 'scrap' and row.status != 'disposed') %}warn{% endif %}">
+      状态：{{ row.status_label }}
+    </span>
+  </div>
+
+  {# ------------------------------------------------ 一、资产信息 #}
+  <div class="vch-sec">一、资产信息</div>
+  {% if asset %}
+  <table class="kv-tbl">
+    <tr>
+      <th>资产编号</th><td class="mono">{{ asset.code }}</td>
+      <th>资产名称</th><td>{{ asset.name }}</td>
+    </tr>
+    <tr>
+      <th>分类</th><td>{{ asset.category or '—' }}</td>
+      <th>品牌 / 型号</th><td>{{ (asset.brand ~ ' ' ~ asset.model).strip() or '—' }}</td>
+    </tr>
+    <tr>
+      <th>序列号</th><td class="mono">{{ asset.sn or '—' }}</td>
+      <th>规格配置</th><td>{{ asset.spec or '—' }}</td>
+    </tr>
+    <tr>
+      <th>归属科室</th><td>{{ asset.dept or '—' }}</td>
+      <th>存放位置</th><td>{{ asset.location or '—' }}</td>
+    </tr>
+    <tr>
+      <th>当前使用人</th><td>{{ asset.custodian or '—' }}</td>
+      <th>资产原值</th><td class="mono">{{ '%.2f' | format(price_value(asset.purchase_price)) }} 元</td>
+    </tr>
+  </table>
+  {% else %}
+  <p class="vch-note">资产已删除，无法显示资产信息。</p>
+  {% endif %}
+
+  {# ------------------------------------------------ 二、业务信息 #}
+  {% if kind == 'flow' %}
+  {% set it = item %}
+  <div class="vch-sec">二、{{ '申领信息' if cat == 'issue' else '业务信息' }}</div>
+  <table class="kv-tbl">
+    <tr>
+      <th>业务类型</th><td>{{ row.kind_label }}</td>
+      <th>单据日期</th><td class="mono">{{ row.move_date | d }}</td>
+    </tr>
+    <tr>
+      <th>{{ '领用人' if row.direction == 'out' else '供应商 / 来源' }}</th>
+      <td>{{ (it.party if it and it.party else '—') }}</td>
+      <th>{{ '领用科室' if row.direction == 'out' else '入库存放位置' }}</th>
+      <td>{{ (it.to_dept if it and it.to_dept else '—') if row.direction == 'out' else ((it.to_location if it and it.to_location else '') or '—') }}</td>
+    </tr>
+    <tr>
+      <th>数量</th><td class="mono">{{ (it.qty if it else 1) or 1 }}</td>
+      <th>存放位置</th><td>{{ (it.to_location if it and it.to_location else '') or '—' }}</td>
+    </tr>
+    {% if row.kind == 'borrow' %}
+    <tr>
+      <th>预计归还日期</th><td class="mono">{{ row.expected_return | d }}</td>
+      <th>审批日期</th><td class="mono">{{ row.approve_date | d }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+      <th>经办人</th><td>{{ row.operator or '—' }}</td>
+      <th>审批人</th><td>{{ row.approver or '—' }}</td>
+    </tr>
+    <tr>
+      <th>资产状态变化</th>
+      <td colspan="3" class="wide">
+        {% if row.status == 'approved' and before_status_label and after_status_label and before_status_label != after_status_label %}
+          {{ before_status_label }} → {{ after_status_label }}
+        {% else %}
+          <span class="muted">未生效（单据{{ row.status_label }}，资产状态不变）</span>
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>事由 / 备注</th>
+      <td colspan="3" class="wide">{{ row.reason or ((it.note if it else '') or '—') }}</td>
+    </tr>
+  </table>
+  {% if row.status == 'rejected' and row.reject_reason %}
+  <p class="vch-note"><b>驳回理由：</b>{{ row.reject_reason }}</p>
+  {% elif row.status == 'cancelled' and row.cancel_reason %}
+  <p class="vch-note"><b>作废理由：</b>{{ row.cancel_reason }}</p>
+  {% elif row.status == 'reversed' %}
+  <p class="vch-note">本单据已被冲销，资产状态已回滚。</p>
+  {% elif row.status == 'pending' %}
+  <p class="vch-note">本单据尚未确认生效，签字前请先由仓库科室确认。</p>
+  {% endif %}
+
+  {% elif kind == 'repair' %}
+  <div class="vch-sec">二、报修信息</div>
+  <table class="kv-tbl">
+    <tr>
+      <th>报修人</th><td>{{ row.reported_by or '—' }}</td>
+      <th>送修日期</th><td class="mono">{{ row.report_date | d }}</td>
+    </tr>
+    <tr>
+      <th>维修方</th><td>{{ row.vendor or '—' }}</td>
+      <th>维修费用</th>
+      <td class="mono">{{ '保内（0 元）' if price_value(row.cost) == 0 else ('%.2f' | format(price_value(row.cost)) ~ ' 元') }}</td>
+    </tr>
+    <tr>
+      <th>故障描述</th><td colspan="3" class="wide">{{ row.fault or '—' }}</td>
+    </tr>
+    <tr>
+      <th>维修结果</th><td colspan="3" class="wide">{{ row.result or '—' }}</td>
+    </tr>
+    <tr>
+      <th>完成日期</th><td class="mono">{{ row.finished_date | d }}</td>
+      <th>工单状态</th><td>{{ row.status_label }}</td>
+    </tr>
+    {% if send_move or back_move %}
+    <tr>
+      <th>送修出库单</th><td class="mono">{{ send_move.code if send_move else '—' }}</td>
+      <th>维修返回单</th><td class="mono">{{ back_move.code if back_move else '—' }}</td>
+    </tr>
+    {% endif %}
+  </table>
+  {% if row.status == 'cancelled' %}
+  <p class="vch-note">本维修单已取消。</p>
+  {% endif %}
+
+  {% else %}
+  <div class="vch-sec">二、报废申请信息</div>
+  <table class="kv-tbl">
+    <tr>
+      <th>申请人</th><td>{{ row.applied_by or '—' }}</td>
+      <th>申请日期</th><td class="mono">{{ row.apply_date | d }}</td>
+    </tr>
+    <tr>
+      <th>审批人</th><td>{{ row.approver or '—' }}</td>
+      <th>审批日期</th><td class="mono">{{ row.approve_date | d }}</td>
+    </tr>
+    <tr>
+      <th>报废原因</th><td colspan="3" class="wide">{{ row.reason or '—' }}</td>
+    </tr>
+    <tr>
+      <th>处置方式</th><td>{{ row.disposal_method or '—' }}</td>
+      <th>处置日期</th><td class="mono">{{ row.disposal_date | d }}</td>
+    </tr>
+    <tr>
+      <th>当前状态</th><td>{{ row.status_label }}</td>
+      <th>关联出库单</th><td class="mono">{{ move.code if move else '—' }}</td>
+    </tr>
+  </table>
+  {% if row.status == 'rejected' and row.reject_reason %}
+  <p class="vch-note"><b>驳回理由：</b>{{ row.reject_reason }}</p>
+  {% endif %}
+  {% endif %}
+
+  {# ------------------------------------------------ 三、签字确认（手签） #}
+  <div class="vch-sec">三、签字确认<span class="n">请用黑色签字笔在对应横线上手写签字</span></div>
+  <div class="sign-grid">
+    {% if kind == 'flow' %}
+      {% if cat == 'issue' %}
+      <div class="sign-cell"><em>申领人（领用人）签字</em><i></i></div>
+      <div class="sign-cell"><em>领用科室负责人签字</em><i></i></div>
+      <div class="sign-cell"><em>仓库保管人签字</em><i></i></div>
+      <div class="sign-cell"><em>审批人签字</em><i></i></div>
+      <div class="sign-cell"><em>资产管理员签字</em><i></i></div>
+      <div class="sign-cell"><em>日期</em><i></i></div>
+      {% elif row.direction == 'in' %}
+      <div class="sign-cell"><em>供应商（送货人）签字</em><i></i></div>
+      <div class="sign-cell"><em>验收人签字</em><i></i></div>
+      <div class="sign-cell"><em>仓库保管人签字</em><i></i></div>
+      <div class="sign-cell"><em>资产管理员签字</em><i></i></div>
+      <div class="sign-cell"><em>日期</em><i></i></div>
+      {% else %}
+      <div class="sign-cell"><em>经办人签字</em><i></i></div>
+      <div class="sign-cell"><em>接收人（领用 / 送修）签字</em><i></i></div>
+      <div class="sign-cell"><em>仓库保管人签字</em><i></i></div>
+      <div class="sign-cell"><em>审批人签字</em><i></i></div>
+      <div class="sign-cell"><em>日期</em><i></i></div>
+      {% endif %}
+    {% elif kind == 'repair' %}
+      <div class="sign-cell"><em>报修人签字</em><i></i></div>
+      <div class="sign-cell"><em>维修单位（经办人）签字</em><i></i></div>
+      <div class="sign-cell"><em>验收人签字</em><i></i></div>
+      <div class="sign-cell"><em>仓库保管人签字</em><i></i></div>
+      <div class="sign-cell"><em>日期</em><i></i></div>
+    {% else %}
+      <div class="sign-cell"><em>申请人签字</em><i></i></div>
+      <div class="sign-cell"><em>科室负责人签字</em><i></i></div>
+      <div class="sign-cell"><em>资产管理员（审批）签字</em><i></i></div>
+      <div class="sign-cell"><em>处置经办人签字</em><i></i></div>
+      <div class="sign-cell"><em>日期</em><i></i></div>
+    {% endif %}
+  </div>
+  <p class="sign-note">说明：本单据由系统生成，打印后手写签字有效；签字后随资产档案归档，与原单据记录一并保存备查。</p>
+
+  <div class="vch-foot">
+    <span>制表人：{{ printed_by or '—' }}</span>
+    <span>打印时间：{{ printed_at | dt }}</span>
+  </div>
+</div>
+
+</body>
+</html>

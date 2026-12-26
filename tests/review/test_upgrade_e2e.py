@@ -118,6 +118,7 @@ def test_sandbox() -> None:
                     "data/archive/keep.txt": "HACKED-ARCHIVE",
                     ".env": "SESSION_SECRET=HACKED\n",
                     "_VERSION.txt": "0.7.1\n",
+                    "docs/REST_API_v1.md": "# API doc\n",
                     "evil/../passwd": "x",
                 },
             )
@@ -130,6 +131,9 @@ def test_sandbox() -> None:
             check("体检：data/ 进了跳过清单", "data/task.db" in info["skip_protected"], str(info["skip_protected"]))
             check("体检：.env 进了跳过清单", ".env" in info["skip_protected"], str(info["skip_protected"]))
             check("体检：越界路径被拒", any("passwd" in r for r in info["rejected"]), str(info["rejected"]))
+            check("体检：docs/ 对外文档放行（不再被拒）",
+                  "docs/REST_API_v1.md" in info["add"] and "docs/REST_API_v1.md" not in info["rejected"],
+                  str(info["rejected"]))
             check("体检：这几步没写盘（main.py 还是旧的）",
                   (sandbox / "app" / "main.py").read_text(encoding="utf-8") == "OLD MAIN\n")
 
@@ -137,6 +141,9 @@ def test_sandbox() -> None:
             res = u.apply_package(pkg, info, note="沙箱自测")
             check("执行：写入文件数 > 0", res["applied"] >= 3, str(res["applied"]))
             check("执行：新增文件落盘", (sandbox / "app" / "upgrade_new.py").is_file())
+            check("执行：docs/REST_API_v1.md 落盘",
+                  (sandbox / "docs" / "REST_API_v1.md").is_file()
+                  and (sandbox / "docs" / "REST_API_v1.md").read_text(encoding="utf-8").replace("\r\n", "\n") == "# API doc\n")
             check("执行：覆盖生效",
                   (sandbox / "app" / "main.py").read_text(encoding="utf-8").replace("\r\n", "\n") == "NEW MAIN\n")
             check("执行：版本号变了", '__version__ = "0.7.1"' in (sandbox / "app" / "__init__.py").read_text(encoding="utf-8"))
@@ -273,6 +280,8 @@ def test_http() -> None:
     env = dict(os.environ)
     env["SESSION_SECRET"] = "upgrade-test-secret"
     env["PYTHONIOENCODING"] = "utf-8"
+    # 升级测试不验授权门禁（子进程以 -m uvicorn 启动，不落 tests/ 路径）
+    env["LICENSE_ENFORCE"] = "0"
 
     proc = None
     try:

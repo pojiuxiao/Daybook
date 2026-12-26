@@ -1,0 +1,150 @@
+{% extends "suppliers/_shell.html" %}
+{% block sup_body %}
+<div class="card" style="margin-bottom:14px;">
+  <div class="card-head">
+    <h2>签署保密协议（一人一份）</h2>
+    <span class="hint">协议编号留空自动生成；上传签章扫描件后该人员方可被派单</span>
+  </div>
+  <form method="post" action="/suppliers/ndas/new" enctype="multipart/form-data" class="sup-form">
+    <div>
+      <label>关联服务人员 *</label>
+      <select name="staff_id" required>
+        <option value="">请选择</option>
+        {% for p in staffs %}
+        <option value="{{ p.id }}" {{ 'selected' if pid == p.id else '' }}>{{ p.name }}（{{ sup_map.get(p.supplier_id).name if p.supplier_id in sup_map else '未归属' }}）</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>协议编号</label>
+      <input type="text" name="code" placeholder="留空自动生成 NDA-年月-序号">
+    </div>
+    <div>
+      <label>签署日期</label>
+      <input type="date" name="signed_on" value="{{ today }}">
+    </div>
+    <div>
+      <label>到期日期 *</label>
+      <input type="date" name="expires_on" required>
+    </div>
+    <div>
+      <label>协议名称</label>
+      <input type="text" name="name" value="个人信息与诊疗数据保密协议">
+    </div>
+    <div>
+      <label>签章扫描件</label>
+      <input type="file" name="scan" accept=".pdf,.jpg,.jpeg,.png,.ofd">
+    </div>
+    <div class="full">
+      <label>备注</label>
+      <input type="text" name="note" placeholder="如：纸质原件存信息科档案柜">
+    </div>
+    <div class="full">
+      <button class="btn primary" type="submit">登记协议</button>
+      <span class="sup-help">到期前 30 天标「临期」提醒续签；过期或未签一律拦住派单。</span>
+    </div>
+  </form>
+</div>
+
+<form class="sup-filter" method="get" action="/suppliers/ndas">
+  <input type="text" name="kw" value="{{ kw }}" placeholder="搜协议编号 / 文件名">
+  <select name="state">
+    <option value="">全部状态</option>
+    {% for k, lbl in [('valid','有效'),('soon','临期'),('expired','已过期'),('pending','待签署'),('void','已作废')] %}
+    <option value="{{ k }}" {{ 'selected' if state == k else '' }}>{{ lbl }}</option>
+    {% endfor %}
+  </select>
+  <select name="supplier_id">
+    <option value="">全部供应商</option>
+    {% for s in sups %}<option value="{{ s.id }}" {{ 'selected' if sup_id == s.id else '' }}>{{ s.name }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">筛选</button>
+  <a class="btn" href="/suppliers/ndas">重置</a>
+</form>
+
+{% if not rows %}
+<div class="empty">暂无保密协议记录。</div>
+{% else %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>协议编号</th><th>关联人 / 供应商</th><th>签署日</th><th>到期日</th><th>状态</th><th>扫描件</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for n in rows %}
+  <tr>
+    <td><b>{{ n.code or '—' }}</b></td>
+    <td>
+      {{ staff_map.get(n.staff_id).name if n.staff_id in staff_map else '—' }}
+      <div class="sup-help">{{ sup_map.get(n.supplier_id).name if n.supplier_id in sup_map else '' }}</div>
+    </td>
+    <td>{{ n.signed_on | d }}</td>
+    <td>{{ n.expires_on | d }}</td>
+    <td><span class="tag {{ n.tone }}">{{ n.state_label }}</span></td>
+    <td class="nowrap">
+      {% if n.stored_path %}
+      {% set ext = (n.stored_path or '').rsplit('.', 1)[-1].lower() if '.' in (n.stored_path or '') else '' %}
+      {% if ext in ('pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp') %}
+      <button type="button" class="btn small nda-preview-btn"
+              data-url="/suppliers/ndas/{{ n.id }}/file?mode=inline"
+              data-kind="{{ 'pdf' if ext == 'pdf' else 'image' }}"
+              data-name="{{ n.name or ('协议扫描件 ' ~ n.code) }}">预览</button>
+      {% endif %}
+      <a class="btn small" href="/suppliers/ndas/{{ n.id }}/file">下载</a>
+      {% else %}<span class="sup-help">未上传</span>{% endif %}
+    </td>
+    <td class="nowrap">
+      <a class="btn small" href="/suppliers/ndas/new?staff_id={{ n.staff_id }}">续签</a>
+      {% if n.status != 'void' %}
+      <form method="post" action="/suppliers/ndas/{{ n.id }}/void" style="display:inline;">
+        <button class="btn small" type="submit">作废</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<dialog class="nda-preview" id="ndaPreview">
+  <div class="nda-preview-head">
+    <b id="ndaPreviewName">协议扫描件预览</b>
+    <div>
+      <a class="btn small" id="ndaPreviewDl" href="#">下载原件</a>
+      <button class="btn small" type="button" id="ndaPreviewClose">关闭</button>
+    </div>
+  </div>
+  <div class="nda-preview-body">
+    <img id="ndaPreviewImg" alt="保密协议扫描件" hidden>
+    <iframe id="ndaPreviewPdf" title="保密协议扫描件" hidden></iframe>
+  </div>
+</dialog>
+<script>
+(function(){
+  var dlg = document.getElementById('ndaPreview');
+  if (!dlg || !dlg.showModal) return;
+  var img = document.getElementById('ndaPreviewImg'),
+      pdf = document.getElementById('ndaPreviewPdf'),
+      title = document.getElementById('ndaPreviewName'),
+      dl = document.getElementById('ndaPreviewDl');
+  function clear(){
+    img.removeAttribute('src'); pdf.removeAttribute('src');
+    img.hidden = true; pdf.hidden = true;
+  }
+  document.querySelectorAll('.nda-preview-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      clear();
+      var url = btn.dataset.url;
+      title.textContent = btn.dataset.name || '协议扫描件预览';
+      dl.href = url.split('?')[0];
+      if (btn.dataset.kind === 'pdf') { pdf.src = url; pdf.hidden = false; }
+      else { img.src = url; img.hidden = false; }
+      if (!dlg.open) dlg.showModal();
+    });
+  });
+  document.getElementById('ndaPreviewClose').addEventListener('click', function(){ dlg.close(); });
+  dlg.addEventListener('click', function(e){ if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', clear);
+})();
+</script>
+{% endblock %}

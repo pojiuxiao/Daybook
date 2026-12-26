@@ -25,6 +25,7 @@ from app.models import (
     Task,
     TaskAttachment,
     TaskFile,
+    TaskLink,
     TaskLog,
     TaskPhase,
     TaskType,
@@ -32,7 +33,7 @@ from app.models import (
 )
 from app.services import admin_service as adm
 from app.services import approval
-from app.services import archive
+from app.services import archive, oplog
 from app.services import task_service as svc
 from app.services import validators as val
 from app.services.perm_service import MODULE_HOME
@@ -201,6 +202,31 @@ def task_detail(
     detail = svc.task_detail(db, task)
     active_types = adm.list_task_types(db, only_active=True)
 
+    # 供应商派单（2026-12-22）：挂在任务下展示，不改任务状态机与统计口径
+    task_dispatches: list = []
+    if "suppliers" in getattr(request.state, "modules", set()):
+        from app.models import Dispatch, Supplier, SupplierStaff
+
+        task_dispatches = (
+            db.query(Dispatch).filter(Dispatch.task_id == task.id)
+            .order_by(Dispatch.id.desc()).all()
+        )
+        sup_names = {s.id: s.name for s in db.query(Supplier).all()}
+        staff_names = {p.id: p.name for p in db.query(SupplierStaff).all()}
+        for d in task_dispatches:
+            d.supplier_name = sup_names.get(d.supplier_id, "")
+            d.staff_name = staff_names.get(d.staff_id, "")
+
+    # 未验收的有效派单号（不依赖模块权限，保证页面提示与服务端闸口径一致）
+    from app.models import Dispatch as _Dispatch
+
+    pending_dispatches = [
+        r[0] for r in db.query(_Dispatch.code)
+        .filter(_Dispatch.task_id == task.id,
+                _Dispatch.status.notin_(("done", "void")))
+        .order_by(_Dispatch.id).all()
+    ]
+
     # 审核模式与当前用户能否办结/审核（任务详情侧栏据此显示提示与按钮权限）
     user = request.state.user or {}
     # 科室可见性：普通用户直接按 id 访问不属于本科室相关的任务时，跳回列表；
@@ -269,6 +295,13 @@ def task_detail(
                 .order_by(Department.sort)
                 .all()
             },
+            # 任务内容关联（双向，按当前用户可见性过滤，防私密泄露）
+            "linked_tasks": svc.linked_tasks(db, task, user, vdept),
+            "link_candidates": svc.link_candidates(db, task, user, vdept),
+            # 供应商派单列表（仅 suppliers 模块有权限时查询）
+            "task_dispatches": task_dispatches,
+            # 未验收派单号：有则禁用提交审核/直接办结并说明原因
+            "pending_dispatches": pending_dispatches,
             # 归档冷却提示：办结不满 30 天归档会被闸拦，提前在按钮上方说清楚
             "archive_hint": _archive_hint(task),
             "err": err,
@@ -1235,3 +1268,87 @@ def add_log(
         db.add(TaskLog(task_id=task.id, action="remark", content=content.strip(), operator=operator))
         db.commit()
     return RedirectResponse(f"/tasks/{tid}", status_code=303)
+
+
+def _link_back(tid: int, **kw) -> RedirectResponse:
+    bits = [f"{k}={quote(str(v))}" for k, v in kw.items() if v not in (None, "")]
+    return RedirectResponse(f"/tasks/{tid}" + ("?" + "&".join(bits) if bits else ""), status_code=303)
+
+
+@router.post("/tasks/{tid}/links")
+def add_task_link(
+    tid: int,
+    request: Request,
+    related_id: str = Form(""),
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """添加任务内容关联：无向边，添加后两个任务详情页都能看到对方并一键跳转。"""
+    task = db.get(Task, tid)
+    if not task:
+        return RedirectResponse("/", status_code=303)
+    user = request.state.user or {}
+    vdept = svc.viewer_dept_for(user)
+    if not svc.can_view_task(user, task, vdept):
+        return RedirectResponse("/", status_code=303)
+    who = user.get("display_name") or user.get("username") or ""
+
+    try:
+        oid = int((related_id or "").strip())
+    except ValueError:
+        return _link_back(tid, err="请选择要关联的任务。")
+    other = db.get(Task, oid)
+    if not other or not svc.can_view_task(user, other, vdept):
+        return _link_back(tid, err="关联任务不存在或无权查看。")
+    pair = svc.link_pair(task.id, oid)
+    if not pair:
+        return _link_back(tid, err="不能把任务与自己关联。")
+    if db.query(TaskLink).filter(
+        TaskLink.task_id == pair[0], TaskLink.related_id == pair[1]
+    ).first():
+        return _link_back(tid, err=f"已与 {other.code} 建立关联，无需重复添加。")
+
+    memo = (note or "").strip()[:200]
+    db.add(TaskLink(
+        task_id=pair[0], related_id=pair[1], note=memo, created_by=who,
+    ))
+    oplog.log(db, entity="task", entity_id=task.id, entity_label=task.code,
+              action="link", summary=f"关联任务 {other.code}",
+              detail=memo, operator=who)
+    db.commit()
+    return _link_back(tid, msg=f"已关联任务 {other.code}，两个任务详情页均可快速互跳。")
+
+
+@router.post("/tasks/{tid}/links/{other_id}/delete")
+def delete_task_link(
+    tid: int,
+    other_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """取消任务内容关联：删掉无向边后两端同步消失。"""
+    task = db.get(Task, tid)
+    if not task:
+        return RedirectResponse("/", status_code=303)
+    user = request.state.user or {}
+    vdept = svc.viewer_dept_for(user)
+    if not svc.can_view_task(user, task, vdept):
+        return RedirectResponse("/", status_code=303)
+    who = user.get("display_name") or user.get("username") or ""
+
+    pair = svc.link_pair(tid, other_id)
+    row = None
+    if pair:
+        row = db.query(TaskLink).filter(
+            TaskLink.task_id == pair[0], TaskLink.related_id == pair[1]
+        ).first()
+    if not row:
+        return _link_back(tid, err="该关联不存在。")
+
+    other = db.get(Task, other_id)
+    db.delete(row)
+    oplog.log(db, entity="task", entity_id=task.id, entity_label=task.code,
+              action="unlink", summary=f"取消关联任务 {other.code if other else other_id}",
+              operator=who)
+    db.commit()
+    return _link_back(tid, msg="已取消任务关联。")

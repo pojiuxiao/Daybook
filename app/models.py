@@ -15,11 +15,12 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -208,6 +209,8 @@ OP_ENTITY_LABELS = {
     "dict": "字典",
     "def": "周期定义",
     "module": "模块授权",
+    "supplier": "供应商",
+    "dispatch": "派单",
 }
 OP_ACTION_LABELS = {
     "create": "新增",
@@ -217,6 +220,11 @@ OP_ACTION_LABELS = {
     "perms": "授权",
     "reset": "重置密码",
     "urge": "催收",
+    "accept": "接单",
+    "start": "开工",
+    "submit": "提交验收",
+    "finish": "验收通过",
+    "void": "作废",
 }
 
 
@@ -826,6 +834,29 @@ class Task(Base):
         return chain
 
 
+class TaskLink(Base):
+    """任务之间的内容关联（无向边，双向可查；与 parent_id 派生链互不干扰）。
+
+    2026-12-25 新增：有些任务没有派生关系，但内容上互相关联（同一件事、前后呼应、
+    互相印证）。规范化存一条边：task_id 恒为较小 id，related_id 恒为较大 id，
+    这样 A 关联 B 与 B 关联 A 是同一条记录，不会重复、取消一次两端同时消失。
+    """
+
+    __tablename__ = "task_links"
+    __table_args__ = (
+        UniqueConstraint("task_id", "related_id", name="uq_task_links_pair"),
+        CheckConstraint("task_id < related_id", name="ck_task_links_order"),
+        Index("ix_task_links_related", "related_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"))
+    related_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"))
+    note: Mapped[str] = mapped_column(String(200), default="")  # 关联说明（可选）
+    created_by: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class TaskPhase(Base):
     """任务阶段（多阶段推进型任务用）。"""
 
@@ -1089,7 +1120,8 @@ class UserPerm(Base):
 #       关联人员 staff.role=admin      → 全放行
 #       关联人员 staff.role=supervisor → 本科室已开通模块（全部动作）
 #       关联人员 staff.role=handler    → 本科室已开通 ∩ 本人被授权
-# 已纳管的模块（2026-12-06 由「资产 + 发文」推到全站 7 个业务模块）。
+# 已纳管的模块（2026-12-06 由「资产 + 发文」推到全站 7 个业务模块；
+# 2026-12-22 新增第 8 个「供应商管理」）。
 MODULE_LIST = [
     ("tasks", "任务台账"),
     ("docs", "事件登记"),
@@ -1098,6 +1130,7 @@ MODULE_LIST = [
     ("archive", "档案库"),
     ("defs", "周期任务定义"),
     ("print", "打印中心"),
+    ("suppliers", "供应商管理"),
 ]
 MODULE_CODES = [c for c, _ in MODULE_LIST]
 MODULE_LABELS = {c: lbl for c, lbl in MODULE_LIST}
@@ -1109,6 +1142,7 @@ MODULE_DESC = {
     "archive": "档案库查询与下载。",
     "defs": "周期任务定义（定时自动生成任务）。一般只给督办/管理员。",
     "print": "打印中心与各类打印稿。",
+    "suppliers": "供应商档案、服务人员、保密协议与任务派单。协议扫描件敏感，建议只给相关科室。",
 }
 
 
@@ -1492,3 +1526,251 @@ class AssetFile(Base):
     category: Mapped[str] = mapped_column(String(20), default="other")  # invoice/acceptance/photo/repair/other
     uploader: Mapped[str] = mapped_column(String(40), default="")
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+# ---------------------------------------------------------------- 供应商管理（2026-12-22）
+# 口径：供应商档案 → 服务人员 → 一人一份保密协议 → 任务派生派单。
+# 派单挂在院内任务下（dispatches.task_id），不改任务状态机；验收回写 TaskLog。
+
+SUPPLIER_STATUS_LABELS = {
+    "pending": "待准入",
+    "active": "合作中",
+    "suspended": "暂停合作",
+    "disabled": "已停用",
+}
+STAFF_STATUS_LABELS = {"active": "在职", "disabled": "已停用"}
+NDA_STATUS_LABELS = {
+    "pending": "待签署",
+    "valid": "有效",
+    "void": "已作废",
+}
+DISPATCH_STATUS_LABELS = {
+    "pending": "待接单",
+    "accepted": "已接单",
+    "working": "服务中",
+    "accepting": "待验收",
+    "done": "已验收",
+    "void": "已作废",
+}
+DISPATCH_FLOW = ("pending", "accepted", "working", "accepting", "done")
+DISPATCH_ACTION_LABELS = {
+    "create": "生成派单",
+    "accept": "登记接单",
+    "start": "开始服务",
+    "submit": "提交验收",
+    "finish": "验收通过",
+    "void": "作废派单",
+    "edit": "修改派单",
+}
+
+
+def _as_date(value):
+    """把 DATE 列可能返回的 date 或字符串统一成 date，空值返回 None。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+class Supplier(Base):
+    """供应商档案。状态 = 准入/合作口径；资质到期单独预警，不混进状态里。"""
+
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        Index("ix_suppliers_status", "status"),
+        Index("ix_suppliers_name", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    credit_code: Mapped[str] = mapped_column(String(50), default="")
+    category: Mapped[str] = mapped_column(String(100), default="")
+    contact: Mapped[str] = mapped_column(String(60), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    address: Mapped[str] = mapped_column(String(300), default="")
+    qualification_expiry: Mapped[Optional[date]] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def status_label(self) -> str:
+        return SUPPLIER_STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def qual_state(self) -> str:
+        """资质有效期状态：none / expired / soon / ok（30 天内算临期）。"""
+        d = _as_date(self.qualification_expiry)
+        if d is None:
+            return "none"
+        today = date.today()
+        if d < today:
+            return "expired"
+        if d <= today + timedelta(days=30):
+            return "soon"
+        return "ok"
+
+
+class SupplierFile(Base):
+    """供应商资质附件（营业执照、资质证书、报价单等）。"""
+
+    __tablename__ = "supplier_files"
+    __table_args__ = (Index("ix_supplier_files_supplier", "supplier_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_id: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    stored_path: Mapped[str] = mapped_column(String(300), default="")
+    ext: Mapped[str] = mapped_column(String(20), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String(100), default="")
+    checksum: Mapped[str] = mapped_column(String(64), default="")
+    category: Mapped[str] = mapped_column(String(20), default="other")
+    uploader: Mapped[str] = mapped_column(String(40), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class SupplierStaff(Base):
+    """供应商派驻/上门服务人员。权限与保密协议都挂到这个人身上。"""
+
+    __tablename__ = "supplier_staffs"
+    __table_args__ = (Index("ix_supplier_staffs_supplier", "supplier_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_id: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(60), default="")
+    role: Mapped[str] = mapped_column(String(60), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    entry_permit_expiry: Mapped[Optional[date]] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def status_label(self) -> str:
+        return STAFF_STATUS_LABELS.get(self.status, self.status)
+
+
+class SupplierNda(Base):
+    """保密协议：一人一份 + 签章扫描件，到期按人预警。"""
+
+    __tablename__ = "supplier_ndas"
+    __table_args__ = (
+        Index("ix_supplier_ndas_staff", "staff_id"),
+        Index("ix_supplier_ndas_supplier", "supplier_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(Integer, default=0)
+    supplier_id: Mapped[int] = mapped_column(Integer, default=0)
+    code: Mapped[str] = mapped_column(String(60), default="")
+    signed_on: Mapped[Optional[date]] = mapped_column(Date)
+    expires_on: Mapped[Optional[date]] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    stored_path: Mapped[str] = mapped_column(String(300), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def state(self) -> str:
+        """综合状态：pending / void / expired / soon / valid。"""
+        if self.status in ("pending", "void"):
+            return self.status
+        d = _as_date(self.expires_on)
+        if d is None:
+            return "valid"
+        today = date.today()
+        if d < today:
+            return "expired"
+        if d <= today + timedelta(days=30):
+            return "soon"
+        return "valid"
+
+    @property
+    def state_label(self) -> str:
+        return {
+            "pending": "待签署",
+            "void": "已作废",
+            "expired": "已过期",
+            "soon": "临期",
+            "valid": "有效",
+        }.get(self.state, self.state)
+
+    @property
+    def tone(self) -> str:
+        return {
+            "pending": "danger",
+            "void": "muted",
+            "expired": "danger",
+            "soon": "warning",
+            "valid": "success",
+        }.get(self.state, "muted")
+
+
+class Dispatch(Base):
+    """派单：院内任务的对外执行层。一个任务可有多张派单（如分次外委）。"""
+
+    __tablename__ = "dispatches"
+    __table_args__ = (
+        Index("ix_dispatches_task", "task_id"),
+        Index("ix_dispatches_supplier", "supplier_id"),
+        Index("ix_dispatches_status", "status"),
+        UniqueConstraint("code", name="uq_dispatches_code"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    task_id: Mapped[int] = mapped_column(Integer, default=0)
+    supplier_id: Mapped[int] = mapped_column(Integer, default=0)
+    staff_id: Mapped[int] = mapped_column(Integer, default=0)
+    nda_id: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    assigned_by: Mapped[str] = mapped_column(String(40), default="")
+    assigned_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    due_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    accept_note: Mapped[str] = mapped_column(String(300), default="")
+    void_reason: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def status_label(self) -> str:
+        return DISPATCH_STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def tone(self) -> str:
+        return {
+            "pending": "warning",
+            "accepted": "info",
+            "working": "info",
+            "accepting": "teal",
+            "done": "success",
+            "void": "muted",
+        }.get(self.status, "muted")
+
+
+class DispatchLog(Base):
+    """派单流转痕迹（接单、开工、验收、作废等）。"""
+
+    __tablename__ = "dispatch_logs"
+    __table_args__ = (Index("ix_dispatch_logs_dispatch", "dispatch_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dispatch_id: Mapped[int] = mapped_column(Integer, default=0)
+    action: Mapped[str] = mapped_column(String(30), default="")
+    operator: Mapped[str] = mapped_column(String(40), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+    @property
+    def action_label(self) -> str:
+        return DISPATCH_ACTION_LABELS.get(self.action, self.action)

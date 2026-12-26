@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
@@ -162,6 +162,7 @@ def _shell(db: Session, request: Request, *, view: str, title: str, lede: str) -
         "can_manage": svc.can_manage(db, user),
         "can_operate": can_operate,
         "can_approve": svc.can_approve(user),
+        "can_print_voucher": svc.can_print_voucher(user),
         "can_apply": svc.can_apply(user),
         "can_approve_scrap": svc.can_approve_scrap(user),
         "is_manager": svc.is_manager(user),
@@ -556,6 +557,54 @@ def scrap_dispose(
     return _back("/assets/scraps", ok=f"已完成处置，报废出库单 {move.code}。")
 
 
+# ---------------------------------------------------------------- 单据查询与打印（手签用）
+
+
+@router.get("/vouchers")
+def vouchers(request: Request, db: Session = Depends(get_db), f: str = ""):
+    """单据查询：申领 / 出入库 / 报修 / 报废统一列表，逐张可打印用于手写签字。
+
+    只给资产仓库科室（管理员兜底）；其它科室不开放单据查询。
+    """
+    user = request.state.user or {}
+    if not svc.can_print_voucher(user):
+        return Response("单据查询仅限资产仓库科室。", status_code=404)
+    rows = svc.voucher_rows(db, user)
+    counts = {k: 0 for k in ("issue", "flow", "repair", "scrap")}
+    for r in rows:
+        counts[r["cat"]] = counts.get(r["cat"], 0) + 1
+    ctx = _shell(db, request, view="vouchers",
+                 title="单据查询", lede="申领、出入库、报修、报废单据集中查询，可逐张打印用于手写签字与归档。")
+    ctx.update({"rows": rows, "focus": f, "cat_counts": counts})
+    return templates.TemplateResponse(request, "assets/vouchers.html", ctx)
+
+
+@router.get("/doc/{kind}/{rid:int}")
+def voucher_print(request: Request, kind: str, rid: int, db: Session = Depends(get_db)):
+    """单张单据打印页（A4 纵向，带手签栏）：kind = flow / repair / scrap。
+
+    只给资产仓库科室（管理员兜底）打印用于手签归档；其它科室一律 404，
+    不能借打印页绕过仓库权限。
+    """
+    user = request.state.user or {}
+    if not svc.can_print_voucher(user):
+        return Response("单据仅限资产仓库科室打印。", status_code=404)
+    if kind not in ("flow", "repair", "scrap"):
+        return Response("单据类型不存在。", status_code=404)
+    ctx = svc.voucher_context(db, kind, rid)
+    if not ctx:
+        return Response("单据不存在。", status_code=404)
+    a = ctx.get("asset")
+    if a and not svc.can_view(a, user):
+        return Response("单据不存在或无权查看。", status_code=404)
+    ctx.update({
+        "printed_at": datetime.now(),
+        "printed_by": svc.user_name(request.state.user or {}),
+        "price_value": svc.price_value,
+    })
+    return templates.TemplateResponse(request, "assets/voucher_print.html", ctx)
+
+
 # ---------------------------------------------------------------- 抽屉详情
 
 
@@ -574,6 +623,7 @@ def scrap_drawer(request: Request, sid: int, db: Session = Depends(get_db)):
         "today": date.today(),
         "can_approve_scrap": svc.can_approve_scrap(me),
         "can_operate": svc.can_operate(me),
+        "can_print_voucher": svc.can_print_voucher(me),
     })
     return templates.TemplateResponse(request, "assets/scrap_drawer.html", ctx)
 
@@ -593,6 +643,7 @@ def repair_drawer(request: Request, rid: int, db: Session = Depends(get_db)):
         "today": date.today(),
         "can_operate": svc.can_operate(me),
         "can_manage": svc.can_manage(db, me),
+        "can_print_voucher": svc.can_print_voucher(me),
     })
     return templates.TemplateResponse(request, "assets/repair_drawer.html", ctx)
 
@@ -611,11 +662,32 @@ def asset_drawer(request: Request, aid: int, db: Session = Depends(get_db)):
         "can_approve": svc.can_approve(me),
         "can_apply": svc.can_apply(me) and (svc.can_operate(me) or _can_apply_asset(request, row)),
         "can_approve_scrap": svc.can_approve_scrap(me),
+        "can_print_voucher": svc.can_print_voucher(me),
         "store_dept": svc.store_dept_of(me),
         "files": db.query(AssetFile).filter(AssetFile.asset_id == aid).order_by(AssetFile.id.desc()).all(),
         "logs": db.query(AssetLog).filter(AssetLog.asset_id == aid).order_by(AssetLog.id.desc()).limit(8).all(),
     })
     return templates.TemplateResponse(request, "assets/drawer.html", ctx)
+
+
+@router.get("/{aid:int}/print")
+def asset_lifecycle_print(request: Request, aid: int, db: Session = Depends(get_db)):
+    """单台资产全流程档案打印（A4 纵向）：基本信息 + 流转 / 维修 / 报废 / 轨迹 / 附件。
+
+    可见性口径与抽屉一致（_get_visible）：看不到的资产直接 404，
+    不能借打印页绕过科室范围。
+    """
+    row = _get_visible(db, request, aid)
+    if not row:
+        return Response("资产不存在或无权查看。", status_code=404)
+    ctx = svc.lifecycle_context(db, row)
+    user = request.state.user or {}
+    ctx.update({
+        "today": date.today(),
+        "printed_at": date.today(),
+        "printed_by": svc.user_name(user),
+    })
+    return templates.TemplateResponse(request, "assets/lifecycle_print.html", ctx)
 
 
 @router.get("/{aid:int}")

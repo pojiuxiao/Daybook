@@ -21,6 +21,8 @@ TASK_ARCHIVE_SUBDIR = "tasks"
 ISSUED_ARCHIVE_SUBDIR = "issued"
 # 资产附件在存档根下的子目录：archive/assets/asset12/xxx.pdf（2026-12-04）
 ASSET_ARCHIVE_SUBDIR = "assets"
+# 供应商资质与保密协议扫描件：archive/suppliers/supplier12/、ndas/nda12/（2026-12-22）
+SUPPLIER_ARCHIVE_SUBDIR = "suppliers"
 
 # 单个文件大小上限（MB）。公文扫描件一般几 MB，留足余量。
 MAX_UPLOAD_MB = 100

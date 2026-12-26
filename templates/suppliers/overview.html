@@ -1,0 +1,69 @@
+{% extends "suppliers/_shell.html" %}
+{% block sup_body %}
+<form class="sup-filter" method="get" action="/suppliers">
+  <input type="text" name="kw" value="{{ kw }}" placeholder="搜名称 / 类别 / 联系人 / 信用代码">
+  <select name="status">
+    <option value="">全部状态</option>
+    {% for code, label in supplier_statuses.items() %}
+    <option value="{{ code }}" {{ 'selected' if status == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn" type="submit">筛选</button>
+  <a class="btn" href="/suppliers">重置</a>
+</form>
+
+{% if gate_err %}<div class="flash danger">{{ gate_err }}</div>{% endif %}
+
+{% if not rows %}
+<div class="empty">暂无供应商。点右上角「+ 新增供应商」建档。</div>
+{% else %}
+<div class="sup-grid">
+  {% for s in rows %}
+  {% set c = counts.get(s.id, {}) %}
+  <div class="sup-card">
+    <h3>
+      <span>{{ s.name }}</span>
+      {% if s.qual_state == 'expired' %}
+      <span class="tag danger">资质已过期</span>
+      {% elif s.qual_state == 'soon' %}
+      <span class="tag warning">资质临期</span>
+      {% else %}
+      <span class="tag {{ 'success' if s.status == 'active' else ('warning' if s.status == 'pending' else 'muted') }}">{{ s.status_label }}</span>
+      {% endif %}
+    </h3>
+    <div class="meta">
+      <span>类别：{{ s.category or '—' }}</span>
+      <span>信用代码：{{ s.credit_code or '—' }}</span><br>
+      <span>联系人：{{ s.contact or '—' }} {{ s.phone or '' }}</span>
+      <span>资质到期：{{ s.qualification_expiry | d }}</span><br>
+      <span>服务人员 {{ c.staffs or 0 }} 人</span>
+      <span>协议 {{ c.ndas or 0 }} 份</span>
+      <span>在途派单 {{ c.dispatches or 0 }} 张</span>
+    </div>
+    <div class="acts">
+      <a class="btn small" href="/suppliers/{{ s.id }}/edit">档案与附件</a>
+      <a class="btn small" href="/suppliers/staffs?supplier_id={{ s.id }}">服务人员</a>
+      <a class="btn small" href="/suppliers/ndas?supplier_id={{ s.id }}">协议</a>
+      <a class="btn small primary" href="/suppliers/dispatches/new?supplier_id={{ s.id }}">生成派单</a>
+      {% if s.status == 'pending' %}
+      <form method="post" action="/suppliers/{{ s.id }}/status">
+        <input type="hidden" name="status" value="active">
+        <button class="btn small" type="submit">通过准入</button>
+      </form>
+      {% elif s.status == 'active' %}
+      <form method="post" action="/suppliers/{{ s.id }}/status">
+        <input type="hidden" name="status" value="suspended">
+        <button class="btn small" type="submit">暂停合作</button>
+      </form>
+      {% elif s.status == 'suspended' %}
+      <form method="post" action="/suppliers/{{ s.id }}/status">
+        <input type="hidden" name="status" value="active">
+        <button class="btn small" type="submit">恢复合作</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

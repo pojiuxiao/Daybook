@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}供应商管理 · {{ APP_NAME }}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ asset_url('css/suppliers.css') }}">
+<div class="page-head">
+  <div>
+    <h1>供应商管理</h1>
+    <div class="sub">供应商档案 · 服务人员 · 一人一份保密协议 · 从任务生成派单</div>
+  </div>
+  <div class="btn-row">
+    <a class="btn" href="/suppliers/dispatches/new">+ 生成派单</a>
+    <a class="btn" href="/suppliers/ndas">登记协议</a>
+    <a class="btn primary" href="/suppliers/new">+ 新增供应商</a>
+  </div>
+</div>
+
+<nav class="sup-tabs" aria-label="供应商视图">
+  <a href="/suppliers" class="{{ 'active' if view == 'overview' else '' }}">供应商台账<span class="cnt">{{ stats.suppliers }}</span></a>
+  <a href="/suppliers/staffs" class="{{ 'active' if view == 'staffs' else '' }}">服务人员<span class="cnt">{{ stats.staffs }}</span></a>
+  <a href="/suppliers/ndas" class="{{ 'active' if view == 'ndas' else '' }}">保密协议<span class="cnt">{{ stats.nda_soon }}</span></a>
+  <a href="/suppliers/dispatches" class="{{ 'active' if view == 'dispatches' else '' }}">派单管理<span class="cnt">{{ stats.open_dispatches }}</span></a>
+</nav>
+
+<div class="sup-stats">
+  <span>合作中<b class="ok">{{ stats.active }}</b></span>
+  <span>待准入<b>{{ stats.pending }}</b></span>
+  <span>资质临期/过期<b class="warn">{{ stats.qual_soon }}</b></span>
+  <span>服务人员<b>{{ stats.staffs }}</b></span>
+  <span>协议待办/临期/过期<b class="bad">{{ stats.nda_soon }}</b></span>
+  <span>在途派单<b>{{ stats.open_dispatches }}</b></span>
+</div>
+
+{% if err %}<div class="flash danger">{{ err }}</div>{% endif %}
+{% if ok %}<div class="flash success">{{ ok }}</div>{% endif %}
+
+{% block sup_body %}{% endblock %}
+{% endblock %}

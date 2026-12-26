@@ -13,7 +13,7 @@
 | 类别 | 是否需要 | 说明 |
 |---|---|---|
 | Python 运行时 | ✅ **必需** | 唯一的外部运行时依赖 |
-| pip 第三方包 | ✅ **必需** | 6 个包，见下表 |
+| pip 第三方包 | ✅ **必需** | 9 个包，见下表 |
 | 数据库服务器 | ❌ **不需要** | SQLite 内嵌，无需装 MySQL / SQL Server / Oracle |
 | Web 服务器（IIS/Nginx） | ❌ **不需要** | 自带 uvicorn |
 | .NET / Java 运行时 | ❌ **不需要** | |
@@ -57,8 +57,13 @@ python --version
 | `jinja2` | 3.1.6 | 页面模板渲染 | 页面 500 |
 | `python-multipart` | 0.0.32 | 表单与**文件上传**解析 | 上传附件功能报错 |
 | `openpyxl` | 3.1.5 | 台账**导出 Excel** | 启动即报错（模块顶部硬导入） |
+| `cryptography` | 51.0.1 | 序列号授权**验签与状态文件加解密** | 序列号功能挂载失败，资产管理跳依赖说明页 |
+| `qrcode` | 8.3.1 | 激活页**生成查询二维码图片** | 二维码退化为纯文本 token |
+| `Pillow` | 13.0.0 | 二维码 PNG 渲染 | 二维码退化为纯文本 token |
 
 > ⚠️ `openpyxl` 虽然在 `print_views.py` 顶部硬导入，属于**必需项**，不能省。
+>
+> ⚠️ 后 3 个是**序列号授权（P02）依赖**：`cryptography` 为硬依赖，缺了资产管理会被拦到「依赖安装说明」页；`qrcode` / `Pillow` 只影响二维码图片渲染。
 
 ### 3.2 依赖树说明
 
@@ -117,6 +122,9 @@ sqlalchemy-*.whl
 jinja2-*.whl
 python_multipart-*.whl
 openpyxl-*.whl
+cryptography-*.whl
+qrcode-*.whl
+pillow-*.whl
 starlette-*.whl
 pydantic-*.whl
 pydantic_core-*.whl
@@ -145,6 +153,18 @@ et_xmlfile-*.whl
 ```
 
 `install.bat` 会**自动检测** `deploy\wheels` 目录是否存在：有就走离线安装，没有就走在线安装。
+
+若服务器只需补装序列号授权依赖（前 6 个包已装好），可执行：
+
+```bat
+.venv\Scripts\python.exe -m pip install --no-index --find-links=deploy\wheels cryptography qrcode Pillow
+```
+
+自检：
+
+```bat
+.venv\Scripts\python.exe -c "import cryptography, qrcode, PIL; print('序列号依赖就绪')"
+```
 
 ---
 

@@ -1,0 +1,64 @@
+{% extends "assets/_shell.html" %}
+{% from "assets/_macros.html" import i, pill %}
+
+{% block asset_body %}
+<section class="panel records-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      <span class="panel-idx">01</span>
+      <div><h2>单据列表</h2><p>共 {{ rows|length }} 张 · 按单据日期倒序 · 每张均可打印手签</p></div>
+    </div>
+    <div class="search">
+      {{ i('search', 13) }}
+      <input id="voucherSearch" type="search" placeholder="搜索单号 / 资产 / 摘要 / 经手人" aria-label="搜索单据">
+    </div>
+  </div>
+  <div class="chip-row" id="voucherChips">
+    <button class="chip active" type="button" data-filter="all">全部 <em>{{ rows|length }}</em></button>
+    <button class="chip" type="button" data-filter="issue">申领单 <em>{{ cat_counts.issue }}</em></button>
+    <button class="chip" type="button" data-filter="flow">出入库单 <em>{{ cat_counts.flow }}</em></button>
+    <button class="chip" type="button" data-filter="repair">报修单 <em>{{ cat_counts.repair }}</em></button>
+    <button class="chip" type="button" data-filter="scrap">报废单 <em>{{ cat_counts.scrap }}</em></button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:118px">单据编号</th>
+          <th style="width:92px">类型</th>
+          <th>资产</th>
+          <th>摘要</th>
+          <th style="width:84px" class="hide-md">经手人</th>
+          <th style="width:100px">单据日期</th>
+          <th style="width:84px">状态</th>
+          <th style="width:104px">操作</th>
+        </tr>
+      </thead>
+      <tbody id="voucherRows">
+        {% for r in rows %}
+        <tr data-status="{{ r.cat }}"
+            data-search="{{ (r.code ~ ' ' ~ r.title ~ ' ' ~ r.cat_label ~ ' ' ~ r.asset_name ~ ' ' ~ r.asset_code ~ ' ' ~ r.summary ~ ' ' ~ r.who) | lower }}">
+          <td class="code">{{ r.code }}</td>
+          <td>{{ r.cat_label }}</td>
+          <td>
+            <span class="cell-main">{{ r.asset_name }}</span>
+            <span class="cell-sub">{{ r.asset_code }} · {{ r.title }}</span>
+          </td>
+          <td class="fault">{{ r.summary or '—' }}</td>
+          <td class="hide-md">{{ r.who or '—' }}</td>
+          <td class="mono">{{ r.date.strftime('%Y-%m-%d') if r.date else '—' }}</td>
+          <td>{{ pill(r.status, r.status_label) }}</td>
+          <td class="nowrap">
+            <a class="mini-btn" href="/assets/doc/{{ r.vtype }}/{{ r.id }}" target="_blank" rel="noopener">{{ i('printer', 12) }} 打印</a>
+          </td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}
+        <tr><td colspan="8"><div class="empty">{{ i('search', 26) }}<p>还没有单据</p><p class="hint">提交申领、报修或报废后会自动生成单据</p></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot"><span>共 {{ rows|length }} 张</span><span>打印后由经办人、保管人、审批人手写签字并随档案归档</span></div>
+</section>
+{% endblock %}

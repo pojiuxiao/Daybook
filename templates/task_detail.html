@@ -15,6 +15,9 @@
   </div>
   <div class="btn-row">
     <a class="btn" href="/">返回台账</a>
+    {% if can_use(request, 'suppliers') and task.status != 'archived' %}
+    <a class="btn" href="/suppliers/dispatches/new?task_id={{ task.id }}">生成派单</a>
+    {% endif %}
     {% if can_use(request, 'print') %}
     <a class="btn primary" href="/print/task/{{ task.id }}" target="_blank">打印详情单</a>
     {% endif %}
@@ -564,6 +567,11 @@
       {% endif %}
 
       {% if next_statuses %}
+      {% if pending_dispatches %}
+      <div class="hint" style="font-size:12px;margin-bottom:8px;color:var(--danger);">
+        还有 {{ pending_dispatches|length }} 张供应商派单未验收（{{ pending_dispatches|join('、') }}），验收后才可提交审核或办结。
+      </div>
+      {% endif %}
       <div class="btn-row">
         {% for s in next_statuses %}
         {% if s == 'done' and not approval_can_finish %}
@@ -602,7 +610,7 @@
             <input type="checkbox" name="force" value="1" style="width:auto;">强制提交（跳过必交检查，会留痕）
           </label>
           {% endif %}
-          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">提交审核</button>
+          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit" {{ 'disabled' if pending_dispatches else '' }}>提交审核</button>
         </form>
         {% endif %}
         {% elif s == 'shelved' %}
@@ -633,7 +641,7 @@
             <input type="checkbox" name="force" value="1" style="width:auto;">强制办结（跳过必交检查，会留痕）
           </label>
           {% endif %}
-          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit">
+          <button class="btn {{ 'primary' if s in ('done', 'archived') else '' }}" type="submit" {{ 'disabled' if pending_dispatches and s == 'done' else '' }}>
             {%- if s == 'reviewing' -%}提交审核
             {%- elif s == 'done' -%}审核通过并办结
             {%- elif s == 'archived' -%}归档闭环
@@ -652,7 +660,7 @@
       {% if approval_mode == 'self' and task.status == 'doing' and approval_can_finish %}
       <form method="post" action="/tasks/{{ task.id }}/status" style="margin-top:8px;">
         <input type="hidden" name="to" value="done">
-        <button class="btn" type="submit">直接办结（不走审核）</button>
+        <button class="btn" type="submit" {{ 'disabled' if pending_dispatches else '' }}>直接办结（不走审核）</button>
         <span class="hint" style="font-size:11px;color:var(--text-3);">自审模式：本科室记录可跳过审核直接办结</span>
       </form>
       {% endif %}
@@ -734,10 +742,49 @@
         {% endfor %}
       </div>
       {% if chain | length == 1 %}
-      <div class="hint" style="color:var(--text-3);font-size:12px;margin-top:6px;">暂无关联任务。办结后如发现问题，可派生整改任务挂在本任务下。</div>
+      <div class="hint" style="color:var(--text-3);font-size:12px;margin-top:6px;">暂无派生任务。办结后如发现问题，可派生整改任务挂在本任务下；内容上的关联请见下方「关联任务」。</div>
       {% endif %}
     </div>
 
+    <div class="card" id="linkedTasksCard">
+      <div class="card-head">
+        <h2>关联任务</h2>
+        <span class="hint">共 {{ linked_tasks | length }} 条 · 内容关联（双向可查，与上方派生任务链不同）</span>
+      </div>
+      {% if linked_tasks %}
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for x in linked_tasks %}
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;">
+          <a href="/tasks/{{ x.id }}" style="font-weight:600;">{{ x.code }}</a>
+          <span style="flex:1;min-width:160px;">{{ x.title }}</span>
+          <span class="tag {{ x.status_tone }}" style="font-size:11px;">{{ x.status_label }}</span>
+          {% if x.note %}<span class="hint" title="{{ x.note }}" style="font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ x.note }}</span>{% endif %}
+          <form method="post" action="/tasks/{{ task.id }}/links/{{ x.id }}/delete" style="display:inline;">
+            <button class="btn small" type="submit" title="取消关联">取消关联</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="hint" style="color:var(--text-3);font-size:12px;">还没有关联任务。内容相近或需要互相参照的任务，可在下方关联，两个任务详情页都能快速互跳。</div>
+      {% endif %}
+
+      {% if link_candidates %}
+      <form method="post" action="/tasks/{{ task.id }}/links"
+            style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <input id="linkSearch" type="search" placeholder="搜索编号/标题" style="width:160px;"
+               aria-label="筛选待关联任务">
+        <select name="related_id" id="linkSelect" required style="flex:1;min-width:220px;">
+          <option value="">选择要关联的任务…</option>
+          {% for c in link_candidates %}
+          <option value="{{ c.id }}" data-text="{{ (c.code ~ ' ' ~ c.title) | lower }}">{{ c.code }} · {{ c.title }}</option>
+          {% endfor %}
+        </select>
+        <input name="note" type="text" maxlength="200" placeholder="关联说明（可选）" style="width:170px;">
+        <button class="btn small primary" type="submit">添加关联</button>
+      </form>
+      {% endif %}
+    </div>
 
   </div>
 </div>
@@ -844,6 +891,39 @@
     </div>
   </form>
 </dialog>
+
+{% if can_use(request, 'suppliers') %}
+<div class="card" style="margin-top:14px;">
+  <div class="card-head">
+    <h2>供应商派单</h2>
+    <span class="hint">派单挂在任务下，验收与作废自动写入办理记录</span>
+  </div>
+  {% if not task_dispatches %}
+  <div class="hint" style="font-size:12.5px;color:var(--text-3);">该任务尚未生成对外派单。</div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>派单号</th><th>承接供应商 / 人员</th><th>派单人</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+        {% for d in task_dispatches %}
+        <tr>
+          <td>{{ d.code }}</td>
+          <td>{{ d.supplier_name or '—' }}{% if d.staff_name %} / {{ d.staff_name }}{% endif %}</td>
+          <td>{{ d.assigned_by or '—' }}</td>
+          <td><span class="tag {{ d.tone }}">{{ d.status_label }}</span></td>
+          <td class="nowrap">
+            <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/print" target="_blank">打印派单</a>
+            <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/electronic">电子派单</a>
+            <a class="btn small" href="/suppliers/dispatches/{{ d.id }}/bundle">打包下载</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -891,6 +971,22 @@
       if (nameEl) nameEl.focus();
     });
   });
+
+  // 关联任务候选筛选：按编号/标题实时过滤下拉项
+  var linkSearch = document.getElementById("linkSearch");
+  var linkSelect = document.getElementById("linkSelect");
+  if (linkSearch && linkSelect) {
+    linkSearch.addEventListener("input", function () {
+      var kw = linkSearch.value.trim().toLowerCase();
+      Array.prototype.forEach.call(linkSelect.options, function (opt) {
+        if (!opt.value) return;
+        opt.style.display = (!kw || (opt.getAttribute("data-text") || "").indexOf(kw) >= 0) ? "" : "none";
+      });
+      if (linkSelect.selectedIndex > 0 && linkSelect.options[linkSelect.selectedIndex].style.display === "none") {
+        linkSelect.selectedIndex = 0;
+      }
+    });
+  }
 </script>
 <script id="staffDeptData" type="application/json">{{ staff_dept | tojson }}</script>
 <script id="deptStaffsData" type="application/json">{{ dept_staffs | tojson }}</script>

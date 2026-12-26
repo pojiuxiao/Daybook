@@ -1,0 +1,94 @@
+{% extends "suppliers/_shell.html" %}
+{% block sup_body %}
+<div class="card" style="margin-bottom:14px;">
+  <div class="card-head"><h2>登记服务人员</h2><span class="hint">人员挂在供应商下，保密协议按人签署</span></div>
+  <form method="post" action="/suppliers/staffs/new" class="sup-form">
+    <div>
+      <label>所属供应商 *</label>
+      <select name="supplier_id" required>
+        <option value="">请选择</option>
+        {% for s in sups %}
+        <option value="{{ s.id }}" {{ 'selected' if sid == s.id else '' }}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>姓名 *</label>
+      <input type="text" name="name" required placeholder="如：张工">
+    </div>
+    <div>
+      <label>工种 / 岗位</label>
+      <input type="text" name="role" placeholder="如：医疗设备维修">
+    </div>
+    <div>
+      <label>联系电话</label>
+      <input type="text" name="phone">
+    </div>
+    <div>
+      <label>进场许可到期</label>
+      <input type="date" name="entry_permit_expiry">
+    </div>
+    <div>
+      <label>备注</label>
+      <input type="text" name="note">
+    </div>
+    <div class="full">
+      <button class="btn primary" type="submit">登记人员</button>
+      <span class="sup-help">登记后请到「保密协议」页为该人员签署协议，否则派单会被拦下。</span>
+    </div>
+  </form>
+</div>
+
+<form class="sup-filter" method="get" action="/suppliers/staffs">
+  <input type="text" name="kw" value="{{ kw }}" placeholder="搜姓名 / 工种 / 电话">
+  <select name="supplier_id">
+    <option value="">全部供应商</option>
+    {% for s in sups %}
+    <option value="{{ s.id }}" {{ 'selected' if sid == s.id else '' }}>{{ s.name }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn" type="submit">筛选</button>
+  <a class="btn" href="/suppliers/staffs">重置</a>
+</form>
+
+{% if not rows %}
+<div class="empty">暂无服务人员。</div>
+{% else %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>姓名</th><th>所属供应商</th><th>工种</th><th>电话</th><th>保密协议</th><th>进场许可到期</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+  {% set nda = nda_map.get(p.id) %}
+  <tr>
+    <td>{{ p.name }}</td>
+    <td>{{ sup_map.get(p.supplier_id).name if p.supplier_id in sup_map else '—' }}</td>
+    <td>{{ p.role or '—' }}</td>
+    <td>{{ p.phone or '—' }}</td>
+    <td>
+      {% if not nda %}<span class="tag danger">未签</span>
+      {% else %}<span class="tag {{ nda.tone }}">{{ nda.state_label }}{% if nda.code %} · {{ nda.code }}{% endif %}</span>{% endif %}
+    </td>
+    <td>{{ p.entry_permit_expiry | d }}</td>
+    <td><span class="tag {{ 'success' if p.status == 'active' else 'muted' }}">{{ p.status_label }}</span></td>
+    <td class="nowrap">
+      <a class="btn small" href="/suppliers/ndas?staff_id={{ p.id }}">协议</a>
+      {% if p.status == 'active' %}
+      <form method="post" action="/suppliers/staffs/{{ p.id }}/status" style="display:inline;">
+        <input type="hidden" name="status" value="disabled">
+        <button class="btn small" type="submit">停用</button>
+      </form>
+      {% else %}
+      <form method="post" action="/suppliers/staffs/{{ p.id }}/status" style="display:inline;">
+        <input type="hidden" name="status" value="active">
+        <button class="btn small" type="submit">启用</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
